@@ -218,3 +218,13 @@ func keysOf(m map[string]bool) []string {
 	sort.Strings(out)
 	return out
 }
+
+// CanQuery — виден ли инструмент сущности этому вызывающему (для tools/list).
+func (e *Engine) CanQuery(ctx context.Context, c caller.Caller, entity string) bool {
+	ent, ok := e.Registry.Entity(entity)
+	if !ok {
+		return false
+	}
+	cp := &compiler{ctx: ctx, c: c, reg: e.Registry, access: map[string]bool{}}
+	return cp.canQuery(ent) && cp.err() == nil
+}
