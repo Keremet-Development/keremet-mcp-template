@@ -23,7 +23,7 @@ func (t *Tools) registerProfile(s *mcp.Server) {
 type whoamiInput struct{}
 
 type whoamiOutput struct {
-	ID    string         `json:"id"`
+	ID    string         `json:"id,omitempty"`
 	Name  string         `json:"name,omitempty"`
 	Roles []string       `json:"roles,omitempty"`
 	Attrs map[string]any `json:"attrs,omitempty"`
@@ -35,5 +35,9 @@ func (t *Tools) whoami(ctx context.Context, _ *mcp.CallToolRequest, _ whoamiInpu
 	if u == nil {
 		return nil, whoamiOutput{}, errors.New("сервер работает без входа человека: профиль неизвестен")
 	}
-	return nil, whoamiOutput{ID: u.ID, Name: u.Name, Roles: u.Roles, Attrs: u.Attrs}, nil
+	out := whoamiOutput{ID: u.ID, Name: u.Name, Roles: u.Roles, Attrs: u.Attrs}
+	if u.ID == u.Subject {
+		out.ID = "" // id — это sub токена (ПИН): личные данные, модели не нужен
+	}
+	return nil, out, nil
 }
