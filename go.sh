@@ -12,5 +12,5 @@ fi
 
 # AGENTAPI_TEST_* — адреса тестовых баз для интеграционных тестов (передаются, если заданы).
 exec docker run --rm -u "$(id -u):$(id -g)" -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e HOME=/tmp \
-  -e AGENTAPI_TEST_PG_DSN -e AGENTAPI_TEST_MYSQL_DSN \
+  -e AGENTAPI_TEST_PG_DSN -e AGENTAPI_TEST_MYSQL_DSN -e AGENTAPI_TEST_REDIS_ADDR \
   -v "$cache:/cache" -v "$root:/src" -w /src --network host "$image" go "$@"
