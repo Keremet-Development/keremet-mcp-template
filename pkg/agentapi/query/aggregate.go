@@ -150,6 +150,12 @@ func (cp *compiler) aggregate(e *schema.Entity, spec *AggregateSpec, at string) 
 		}
 		p.sort = append(p.sort, source.SortKey{Field: name, Desc: strings.HasPrefix(s, "-")})
 	}
+	// добор по ключам группировки: порядок групп с равными метриками одинаков в памяти и в базе
+	for _, g := range p.groups {
+		if !slices.ContainsFunc(p.sort, func(k source.SortKey) bool { return k.Field == g.alias }) {
+			p.sort = append(p.sort, source.SortKey{Field: g.alias})
+		}
+	}
 
 	lim, err := intArg(spec.Limit, cp.lim.DefaultLimit, cp.lim.MaxGroups, at+".limit", 1)
 	if err != nil {
