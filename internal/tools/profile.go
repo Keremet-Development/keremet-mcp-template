@@ -6,8 +6,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"example.com/mcp-template/internal/auth"
-	"example.com/mcp-template/internal/system"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/auth"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/system"
 )
 
 func (t *Tools) registerProfile(s *mcp.Server) {

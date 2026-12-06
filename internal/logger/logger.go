@@ -9,7 +9,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxevent"
 
-	"example.com/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
 )
 
 // Module даёт *slog.Logger и направляет в него журнал самого fx.

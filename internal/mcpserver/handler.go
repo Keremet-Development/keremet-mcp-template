@@ -5,8 +5,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"example.com/mcp-template/internal/auth"
-	"example.com/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/auth"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
 )
 
 // Handler — HTTP-обработчик MCP-эндпоинта (по умолчанию /mcp) вместе с проверкой токена.

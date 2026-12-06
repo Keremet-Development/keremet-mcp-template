@@ -8,8 +8,8 @@ import (
 
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/config"
-	"example.com/mcp-template/internal/mcpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/mcpserver"
 )
 
 // ReadHeaderTimeout защищает от медленных клиентов, которые держат соединение, не досылая заголовки.

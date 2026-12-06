@@ -8,7 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"example.com/mcp-template/internal/auth"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/auth"
 )
 
 // blockDiscoveryCalls не даёт вызывать инструменты служебным ключом в режиме user_token.

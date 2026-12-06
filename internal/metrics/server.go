@@ -8,8 +8,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/config"
-	"example.com/mcp-template/internal/httpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/httpserver"
 )
 
 func serve(lc fx.Lifecycle, sd fx.Shutdowner, cfg *config.Config, reg *prometheus.Registry, log *slog.Logger) {

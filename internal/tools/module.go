@@ -14,8 +14,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/mcpserver"
-	"example.com/mcp-template/internal/system"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/mcpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/system"
 )
 
 // Module добавляет инструменты на MCP-сервер.

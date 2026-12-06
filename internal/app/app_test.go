@@ -12,8 +12,8 @@ import (
 
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/config"
-	"example.com/mcp-template/internal/mcpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/mcpserver"
 )
 
 // Сквозной тест: собираем приложение целиком (без запуска портов), ставим перед ним httptest

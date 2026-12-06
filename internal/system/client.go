@@ -16,7 +16,7 @@ import (
 
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
 )
 
 // Module даёт *Client.

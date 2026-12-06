@@ -11,8 +11,8 @@ import (
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/config"
-	"example.com/mcp-template/internal/system"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/system"
 )
 
 // Module даёт *Guard. Проверка сотрудников идёт через *system.Client.

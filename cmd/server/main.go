@@ -5,7 +5,7 @@ package main
 import (
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/app"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/app"
 )
 
 func main() {

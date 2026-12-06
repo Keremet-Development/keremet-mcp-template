@@ -4,14 +4,14 @@ package app
 import (
 	"go.uber.org/fx"
 
-	"example.com/mcp-template/internal/auth"
-	"example.com/mcp-template/internal/config"
-	"example.com/mcp-template/internal/httpserver"
-	"example.com/mcp-template/internal/logger"
-	"example.com/mcp-template/internal/mcpserver"
-	"example.com/mcp-template/internal/metrics"
-	"example.com/mcp-template/internal/system"
-	"example.com/mcp-template/internal/tools"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/auth"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/httpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/logger"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/mcpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/metrics"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/system"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/tools"
 )
 
 // Module — приложение целиком.

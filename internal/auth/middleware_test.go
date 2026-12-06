@@ -11,8 +11,8 @@ import (
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 
-	"example.com/mcp-template/internal/config"
-	"example.com/mcp-template/internal/system"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/system"
 )
 
 // fakeUsers — система, в которой известен один токен сотрудника.

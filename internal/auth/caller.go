@@ -16,7 +16,7 @@ import (
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"example.com/mcp-template/internal/system"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/system"
 )
 
 // callerKey — ключ, под которым Caller лежит в TokenInfo.Extra.
