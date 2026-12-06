@@ -47,14 +47,23 @@ func Run(t *testing.T, newSource Factory) {
 		if r.Fields == nil {
 			r.Fields = []string{"id"}
 		}
-		page, err := src.Fetch(ctx, caller.Caller{}, r)
-		if err != nil {
-			t.Fatalf("Fetch: %v", err)
-		}
+		// источник с MaxLimit отдаёт меньше и More: дочитываем смещением (как движок)
+		want := r.Limit
 		var out []int64
-		for _, rec := range page.Records {
-			n, _ := expr.Number(rec["id"])
-			out = append(out, int64(n))
+		for {
+			page, err := src.Fetch(ctx, caller.Caller{}, r)
+			if err != nil {
+				t.Fatalf("Fetch: %v", err)
+			}
+			for _, rec := range page.Records {
+				n, _ := expr.Number(rec["id"])
+				out = append(out, int64(n))
+			}
+			if caps.MaxLimit == 0 || !page.More || !caps.Offset || len(out) >= want || len(page.Records) == 0 {
+				break
+			}
+			r.Offset += len(page.Records)
+			r.Limit = want - len(out)
 		}
 		return out
 	}

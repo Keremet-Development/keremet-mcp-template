@@ -53,6 +53,9 @@ type Capabilities struct {
 	Operators map[expr.Op]bool
 	// FilterFields — по каким полям источник фильтрует. nil — по любым.
 	FilterFields map[string]bool
+	// FieldOps — точнее: какие операторы по какому полю (у REST фильтры поштучные). Задано — Operators и
+	// FilterFields не смотрятся.
+	FieldOps map[string]map[expr.Op]bool
 	// Logic — понимает ли Or и Not (иначе — только И верхнего уровня).
 	Logic bool
 	// RelationFilters — фильтры через связи (Rel) к сущностям этого же источника.
@@ -75,6 +78,9 @@ type Capabilities struct {
 
 // SupportsOp — понимает ли источник оператор по полю.
 func (c Capabilities) SupportsOp(field string, op expr.Op) bool {
+	if c.FieldOps != nil {
+		return c.FieldOps[field][op]
+	}
 	if c.FilterFields != nil && !c.FilterFields[field] {
 		return false
 	}
