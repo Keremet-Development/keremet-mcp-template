@@ -6,6 +6,7 @@ go 1.25.3
 
 require (
 	github.com/go-sql-driver/mysql v1.11.0
+	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0

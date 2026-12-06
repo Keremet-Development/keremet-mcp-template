@@ -41,7 +41,13 @@ type Caller struct {
 	Token string
 	// DiscoveryOnly — пришёл только ключ клиента без человека: список инструментов можно, вызовы — нет.
 	DiscoveryOnly bool
+	// Denied — человек вошёл, но не допущен (причина: ROLE_NOT_ALLOWED, USER_NOT_FOUND). Это не 401:
+	// списки пустые, любой вызов — 403 (иначе платформа поймёт 401 как «войдите заново»).
+	Denied string
 }
+
+// CanCall — можно ли вызывать инструменты (а не только смотреть список).
+func (c Caller) CanCall() bool { return !c.DiscoveryOnly && c.Denied == "" }
 
 // HasRole — есть ли у человека одна из ролей.
 func (c Caller) HasRole(roles ...string) bool {
