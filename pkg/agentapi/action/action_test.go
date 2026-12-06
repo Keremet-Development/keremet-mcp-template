@@ -65,7 +65,7 @@ func (w *world) command() Command {
 			w.mu.Lock()
 			defer w.mu.Unlock()
 			return &Preview{Summary: fmt.Sprintf("Закрыть конкурс №%d. Причина: %s", a.ID, Quote(a.Reason)),
-				Changes: []Change{{Entity: "selection", ID: a.ID, Field: "status", From: w.status, To: "closed"}},
+				Changes:  []Change{{Entity: "selection", ID: a.ID, Field: "status", From: w.status, To: "closed"}},
 				Affected: 1, Irreversible: true, Versions: map[string]string{"selection:123": w.version}}, nil
 		},
 		ExecuteFn: func(_ context.Context, _ caller.Caller, a closeArgs, v map[string]string, key string) (any, error) {
@@ -172,14 +172,14 @@ func TestProtocol(t *testing.T) {
 			}
 			// подмены — отказ без новой подготовки
 			bad := map[string]string{
-				"чужой человек":   k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["sub"] = "21001199000002" }),
-				"другой сервер":   k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["aud"] = "system:5" }),
+				"чужой человек":    k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["sub"] = "21001199000002" }),
+				"другой сервер":    k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["aud"] = "system:5" }),
 				"другие аргументы": k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["args_hash"] = "sha256:00" }),
-				"чужой challenge": k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["challenge"] = "ch_x" }),
-				"отказ":           k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["decision"] = "reject" }),
-				"токен входа":     k.consent(t, conf, func(_ jwt.MapClaims, h map[string]any) { h["typ"] = "JWT" }),
-				"на час":          k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["exp"] = k.cur.Add(time.Hour).Unix() }),
-				"без jti":         k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { delete(c, "jti") }),
+				"чужой challenge":  k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["challenge"] = "ch_x" }),
+				"отказ":            k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["decision"] = "reject" }),
+				"токен входа":      k.consent(t, conf, func(_ jwt.MapClaims, h map[string]any) { h["typ"] = "JWT" }),
+				"на час":           k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { c["exp"] = k.cur.Add(time.Hour).Unix() }),
+				"без jti":          k.consent(t, conf, func(c jwt.MapClaims, _ map[string]any) { delete(c, "jti") }),
 			}
 			for what, tok := range bad {
 				_, e := k.call(person, args, tok)

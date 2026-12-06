@@ -29,7 +29,7 @@ type ClientKey struct {
 	ID, Name, Key string
 }
 
-// StaticKeys — один или несколько ключей из настроек (PLATFORM_KEY; PLATFORM_0_KEY…). Ротация: новый ключ
+// ClientKeys — один или несколько ключей из настроек (PLATFORM_KEY; PLATFORM_0_KEY…). Ротация: новый ключ
 // рядом со старым, потом старый убрать.
 type ClientKeys []ClientKey
 
@@ -47,6 +47,12 @@ func (ks ClientKeys) Identify(_ context.Context, key string) (*caller.Client, er
 	return found, nil
 }
 func (ClientKeys) Required() bool { return true }
+
+// Optional — ключ клиента необязателен: опознаётся, если пришёл (платформа без человека — по нему),
+// но запросы без него тоже принимаются (AUTH_MODE=user_token без REQUIRE_PLATFORM_KEY).
+type Optional struct{ ClientAuth }
+
+func (Optional) Required() bool { return false }
 
 // StoredKey — запись хранилища: только хэш ключа.
 type StoredKey struct {

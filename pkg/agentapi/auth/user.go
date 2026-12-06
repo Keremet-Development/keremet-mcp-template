@@ -25,8 +25,10 @@ type UserAuth interface {
 // NoUser — человека нет: открытые данные.
 type NoUser struct{}
 
-func (NoUser) Authenticate(context.Context, string) (*caller.User, string, error) { return nil, "", nil }
-func (NoUser) Kind() string                                                       { return "none" }
+func (NoUser) Authenticate(context.Context, string) (*caller.User, string, error) {
+	return nil, "", nil
+}
+func (NoUser) Kind() string { return "none" }
 
 // MeFunc — человек по сквозному токену из самой системы (GET {SYSTEM_URL}/me). 401/403 системы —
 // *apierr.Error UNAUTHENTICATED; недоступность — любая другая ошибка.

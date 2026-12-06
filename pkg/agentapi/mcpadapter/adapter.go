@@ -114,6 +114,13 @@ func (a *Adapter) registerMetrics() error {
 	return nil
 }
 
+// Owns — инструмент зарегистрирован адаптером (журнал и метрики у него свои).
+func (a *Adapter) Owns(name string) bool {
+	_, q := a.entity[name]
+	_, c := a.command[name]
+	return q || c
+}
+
 // From — вызывающий: из контекста (auth.Guard), иначе из TokenInfo запроса (если вход сделан через go-sdk).
 func From(ctx context.Context, req *mcp.CallToolRequest) caller.Caller {
 	c := caller.From(ctx)

@@ -84,11 +84,11 @@ type Rel struct {
 type Const bool
 
 func (Const) isNode() {}
-func (And) isNode() {}
-func (Or) isNode()  {}
-func (Not) isNode() {}
-func (Cmp) isNode() {}
-func (Rel) isNode() {}
+func (And) isNode()   {}
+func (Or) isNode()    {}
+func (Not) isNode()   {}
+func (Cmp) isNode()   {}
+func (Rel) isNode()   {}
 
 // Conj собирает И из непустых узлов. Нет узлов — nil (без условия).
 func Conj(nodes ...Node) Node {

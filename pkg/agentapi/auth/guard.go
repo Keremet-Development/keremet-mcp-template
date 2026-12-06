@@ -84,7 +84,7 @@ func (g *Guard) caller(r *http.Request) (caller.Caller, error) {
 			return c, apierr.New(apierr.Unauthenticated, apierr.ReasonClientKeyInvalid, "Ключ клиента не принят.").WithRetry(false, 0)
 		}
 		c.Client = cl
-	} else if token != "" && ca.Required() {
+	} else if token != "" {
 		// ключ клиента в Authorization — платформа без человека
 		cl, err := ca.Identify(ctx, token)
 		if err != nil {

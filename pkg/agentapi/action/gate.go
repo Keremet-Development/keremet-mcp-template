@@ -400,12 +400,13 @@ func (g *Gate) run(ctx context.Context, c caller.Caller, cmd Command, args json.
 		_ = g.Store.Finish(context.WithoutCancel(ctx), p.ActionID, Failed, nil, dur(g.ResultTTL, 24*time.Hour))
 		ev.Name, ev.Reason = "failed", err.Error()
 		g.audit(ctx, ev)
-		if errors.Is(err, ErrTargetChanged) {
+		// 412 системы (upstream: TARGET_CHANGED) — то же, что ErrTargetChanged.
+		var ae *apierr.Error
+		if errors.Is(err, ErrTargetChanged) || errors.As(err, &ae) && ae.Reason == apierr.ReasonTargetChanged {
 			return nil, g.reprepare(ctx, c, cmd, args, hash, apierr.New(apierr.FailedPrecondition, apierr.ReasonTargetChanged,
 				"Записи изменились с момента подготовки.").WithRetry(false, 0))
 		}
-		var ae *apierr.Error
-		if errors.As(err, &ae) {
+		if ae != nil {
 			return nil, ae
 		}
 		return nil, apierr.New(apierr.Internal, apierr.ReasonActionFailed, "Действие не выполнено.").WithRetry(false, 0).WithCause(err)

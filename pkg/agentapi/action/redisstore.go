@@ -111,4 +111,3 @@ func (r *RedisStore) UseOnce(ctx context.Context, jti string, until time.Time) (
 	}
 	return r.Client.SetNX(ctx, p+"jti:"+jti, 1, ttl).Result()
 }
-
