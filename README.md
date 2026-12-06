@@ -2,160 +2,124 @@
 
 > Часть [ИИ-платформы](https://git.infocom.lan/kyzmat-ai/deploy): общая схема, стенд и список репозиториев — в deploy.
 >
-> **Как сделать MCP-сервер для платформы** — вход по JWT сотрудника и служебному ключу, инструменты, метки данных, файлы, подключение в консоли: [GUIDE.md](GUIDE.md).
+> **Как сделать MCP-сервер для платформы** — вход, инструменты, гриф, файлы, подключение в консоли: [GUIDE.md](GUIDE.md).
+> **Agent API** — спецификация чтения и записи данных агентами: [docs/agent-api](docs/agent-api/README.md).
 
-Заготовка для команд, которые подключают свою систему (CRM, учёт, справочник…) к ИИ-платформе.
-Агент платформы ходит в этот сервер по **MCP Streamable HTTP** (версия протокола 2025-06-18),
-получает список инструментов и вызывает их от имени сотрудника.
+Заготовка для команд, которые подключают свою систему к AI Gateway. Агент ходит в сервер по **MCP Streamable HTTP**
+(2025-06-18). Данные отдаются не набором `get_x`/`list_x`, а инструментами `<сущность>_query` из описания сущностей:
+нужные поля, связи, фильтры по названиям, подсчёты — **одним вызовом**. Запись — командами с подтверждением человека.
 
-Внутри: go-sdk MCP v1.8.0, uber fx (у каждого пакета свой `fx.Module`), slog, Prometheus.
-Два примера инструментов: `whoami` и `search_items`.
+Внутри: go-sdk MCP, uber fx (у каждого пакета свой `fx.Module`), slog, Prometheus. Библиотека — `pkg/agentapi`.
+
+## Два вида сервера
+
+| | Прокси (`cmd/server`) | Самостоятельный (`cmd/standalone`) |
+|---|---|---|
+| Данные | API другой системы (`SYSTEM_URL`) | своя база Postgres (`DATABASE_URL`) |
+| Источник | `restsource`: что не умеет API — досчитывает движок | `sqlsource`: фильтры, связи, подсчёты — в SQL |
+| Права | проверяет система по токену человека | в описаниях сущностей (`policy`) |
+| Вход человека | сквозной токен системы или JWT издателя | JWT издателя (`USER_AUTH=jwt`) |
+| Пример | `internal/example`: `items_query`, `item_archive` | `internal/standalone`: `employees_query`, `departments_query`, `employee_transfer` |
 
 ## Что где лежит
 
-```
-cmd/server/main.go        точка входа: fx.New(app.Module).Run()
-internal/app              сборка приложения из модулей
-internal/config           настройки из переменных окружения
-internal/logger           slog в JSON
-internal/system           клиент API вашей системы — ЗАГЛУШКА, замените на свои вызовы
-internal/auth             проверка токена: кто вызывает (Caller) и пускать ли (ответ 401)
-internal/mcpserver        MCP-сервер, HTTP-обработчик, метрики и журнал вызовов инструментов
-internal/tools            инструменты: whoami (profile.go), search_items (items.go)
-internal/httpserver       основной порт: /mcp, /healthz, /readyz; запуск и остановка
-internal/metrics          /metrics на отдельном порту
-```
+| Путь | Что это |
+|---|---|
+| `pkg/agentapi` | библиотека: `schema`, `query` (движок), `source/{memsource,restsource,sqlsource}`, `policy`, `auth`, `action`, `upstream`, `apierr`, `mcpadapter`, `setup` |
+| `internal/app` | сборка: `Proxy` и `Standalone` |
+| `internal/config` | настройки сервера; настройки Agent API — `pkg/agentapi/setup` |
+| `internal/system` | клиент API системы и `GET /me` — **заглушка** |
+| `internal/example` | сущности и команда прокси — **заглушка** |
+| `internal/standalone` | база, сущности, права и команда самостоятельного сервера — **заглушка** |
+| `internal/agent` | движок, шлюз подтверждений, проверка настроек при запуске |
+| `internal/auth` | вход (`auth.Guard`) из настроек |
+| `internal/mcpserver` | MCP-сервер, обработчик, метрики и журнал |
+| `internal/tools` | свои инструменты вне сущностей: `whoami` |
+| `internal/httpserver`, `internal/metrics`, `internal/logger` | порты, пробы, `/metrics`, журнал |
 
 Первым делом:
 
-1. Переименуйте модуль в `go.mod` (`example.com/mcp-template` → адрес вашего репозитория) и замените его во всех `import`.
-2. Поменяйте название сервера и `instructions` в `internal/mcpserver/server.go`.
-3. Перепишите `internal/system` под API своей системы: как проверить токен сотрудника (`Me`) и что искать.
+1. Название и `instructions` — `internal/mcpserver/server.go`.
+2. Прокси: сущности своей системы вместо `internal/example`, `GET /me` — `internal/system`.
+   Самостоятельный: таблицы, сущности и права вместо `internal/standalone`. Ненужный вид удалите.
+3. Как описать сущность и команду — [docs/agent-api](docs/agent-api/README.md) и скилл `.claude/skills/agent-api`.
 
 ## Запуск
 
-Go на машине не нужен: `./go.sh` запускает Go в Docker (кэш модулей в томе `mcp-template-go-cache`).
+Go на машине не нужен: `./go.sh` запускает Go в Docker.
 
 ```bash
-./go.sh test -race ./...   # тесты
+./go.sh test -race ./...   # тесты; с AGENTAPI_TEST_PG_DSN, _MYSQL_DSN, _REDIS_ADDR — и на настоящих базах
 ./go.sh vet ./...
-./go.sh fmt ./...
 
-cp .env.example .env       # заполните SYSTEM_URL и способ входа
-docker build -t my-mcp .
+cp .env.example .env
+docker build -t my-mcp .                                  # прокси
+docker build --build-arg CMD=standalone -t my-mcp-db .    # самостоятельный
 docker run --rm --env-file .env -p 8080:8080 -p 9090:9090 my-mcp
 ```
 
-В GitLab `.gitlab-ci.yml` запускает vet и тесты с -race на merge request и ветках `dev` и `main`; образ шаблон не публикует.
+## Настройки
 
-Проверка руками:
-
-```bash
-curl -s localhost:8080/mcp \
-  -H 'Authorization: Bearer <токен>' -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-06-18' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
-```
-
-### Настройки
+Сервер:
 
 | Переменная | По умолчанию | Что это |
 |---|---|---|
-| `SYSTEM_URL` | — (обязательна) | API вашей системы. Токен сотрудника проверяется запросом `GET {SYSTEM_URL}/me` |
-| `AUTH_MODE` | `user_token` | `user_token`, `service_token` или `none` — как в консоли платформы |
-| `SERVICE_TOKEN` | — | служебный ключ платформы (см. ниже) |
-| `REQUIRE_PLATFORM_KEY` | `false` | `true` — в `user_token` токен сотрудника принимается только вместе с ключом платформы (заголовок `X-Platform-Key` = `SERVICE_TOKEN`); нужен `SERVICE_TOKEN` |
-| `SYSTEM_TOKEN` | — | ключ сервера к системе для `service_token`; с `none` запуск откажет (система открылась бы всем от имени сервера), в `user_token` не используется |
 | `ADDR` | `:8080` | MCP и пробы |
 | `MCP_PATH` | `/mcp` | путь MCP-эндпоинта |
 | `METRICS_ADDR` | `:9090` | `/metrics`; пусто — не отдавать |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `SYSTEM_TIMEOUT` | `15s` | сколько ждать систему |
-| `SHUTDOWN_TIMEOUT` | `20s` | сколько ждать текущие запросы при остановке |
+| `SHUTDOWN_TIMEOUT` | `20s` | ожидание текущих запросов при остановке |
+| `DATABASE_URL` | — | база самостоятельного сервера |
+| `ENV` | — | `production` включает строгие проверки |
 
-Пробы: `/healthz` — процесс жив; `/readyz` — запущен и не останавливается
-(место для проверки доступности системы — комментарий в `internal/httpserver/health.go`).
-Метрики инструментов: `mcp_tool_calls_total{tool,status}`, `mcp_tool_call_duration_seconds`.
+Вход — по осям ([auth.md](docs/agent-api/auth.md)) или сокращением `AUTH_MODE`:
 
-## Как подключить к платформе
+| Переменная | Значения | Что это |
+|---|---|---|
+| `AUTH_MODE` | `user_token`, `service_token`, `none` | сокращение для трёх осей ниже, как в консоли платформы |
+| `CLIENT_AUTH` | `none`, `static`, `multi` | ключ платформы: `PLATFORM_KEY` (или `SERVICE_TOKEN`); `multi` — `PLATFORM_N_KEY`, `PLATFORM_N_NAME` |
+| `REQUIRE_PLATFORM_KEY` | `false` | в `user_token`: токен человека — только вместе с `X-Platform-Key` |
+| `USER_AUTH` | `none`, `passthrough`, `jwt` | человек: сквозной токен системы или JWT доверенного издателя |
+| `PASSTHROUGH_VERIFY` | `me` | `me` — `GET /me` (кэш минута), `exp` — только срок, `none` |
+| `ISSUER_N_*` | — | издатель JWT: `ISS`, `NAME`, `JWKS_URL` или `PUBLIC_KEY`, `AUDIENCE`, `ALGS`, `SUBJECT_CLAIM`, `ROLES` (`kyzmat` или `claim:<путь>`), `ALLOWED_ROLES`, `CONSENT` |
+| `SYSTEM_ID`, `ALLOWED_ROLES` | — | для `ROLES=kyzmat`: id системы в Infocom ID и допущенные роли |
+| `USER_MODE` | — | `linked` — человек ищется в системе по ПИН из JWT |
+| `UPSTREAM_AUTH` | `none`, `forward`, `service`, `on_behalf` | как прокси ходит в систему |
+| `SYSTEM_URL`, `SYSTEM_TOKEN`, `SYSTEM_TIMEOUT` | —, —, `15s` | API системы, ключ сервера к ней, ожидание |
+| `ACTING_USER_HEADER` | — | для `on_behalf`: заголовок с id человека |
+| `ALLOW_INSECURE_AUTH` | `false` | разрешить опасное сочетание — только для разработки |
 
-В консоли платформы: **MCP-серверы → добавить**.
+Опасные сочетания (чужой JWT пересылается в систему, непроверенный токен со служебными правами, вход без ключа
+и без человека) — сервер не стартует.
 
-- **Адрес** — как его видит среда агентов (AI Agents) из своей сети, вместе с путём: `http://my-mcp:8080/mcp`.
-- **Как агент входит** — тот же режим, что `AUTH_MODE` сервера:
+Запись и ответы:
 
-| В консоли | `AUTH_MODE` | Что присылает платформа | Что делает сервер |
-|---|---|---|---|
-| вход токеном сотрудника | `user_token` | `Bearer <токен сотрудника>` — то, что вызывающий передал в `X-User-Token` | проверяет токен в системе (`GET /me`), работает с правами сотрудника |
-| вход служебным ключом | `service_token` | `Bearer <служебный ключ>` из консоли | сравнивает с `SERVICE_TOKEN` |
-| без входа | `none` | ничего | пускает всех — только для внутренней сети и открытых данных |
+| Переменная | По умолчанию | Что это |
+|---|---|---|
+| `CONFIRMATION` | `signed` | `signed` — согласие подписывает чат; `challenge` — одноразовый код (разработка); `disabled` |
+| `SERVER_AUDIENCE` | — | `aud` согласий — имя этого сервера |
+| `CONSENT_VERIFY` | `issuer` | `issuer` — подпись издателя с `ISSUER_N_CONSENT=true`; `system` — `POST {SYSTEM_URL}/consents/verify` |
+| `REDIS_URL` | — | ожидающие действия; без него — память (одна копия, только разработка) |
+| `ALLOW_INSECURE_CONFIRMATION` | `false` | `challenge` в production |
+| `CURSOR_SECRET` | — | подпись курсоров, 32+ символа, общий для всех копий; в production обязателен |
+| `RESPONSE_BUDGET` | — | предел ответа инструмента в символах |
 
-- **Служебный ключ** при входе токеном сотрудника нужен, чтобы выбрать инструменты в консоли. Если задать его в консоли и в `SERVICE_TOKEN`,
-  платформа сама периодически узнаёт список инструментов. Этим ключом можно только получить список:
-  вызов инструмента с ним вернёт ошибку. Токен сотрудника платформа для этого не использует:
-  без ключа список обновляется, только когда агент сам работает с сервером.
-  С ключом платформа ещё и присылает его в каждом запросе заголовком `X-Platform-Key`: с `REQUIRE_PLATFORM_KEY=true`
-  сервер принимает токен сотрудника только от платформы, JWT в обход неё получит 401 (подробно — GUIDE.md, раздел 2.3).
-- Новые инструменты не включаются агентам сами: их надо разрешить в настройках агента.
-- **Инструмент профиля.** В настройках агента укажите `whoami`. Платформа вызовет его первым и положит ответ в промпт, так что модель сразу знает, кто спрашивает. Если сервер ответит 401, агент сразу вернёт «токен не принят» и не будет тратить модель.
+## Проверки и метрики
 
-Отказ во входе — всегда **HTTP 401**: по 401/403 платформа понимает «токен не принят».
-Если система недоступна и токен проверить нельзя, сервер отвечает 500 — это не «токен не принят».
+`/healthz` — процесс жив; `/readyz` — запущен и не останавливается.
 
-Каждый HTTP-запрос к MCP проверяет токен заново, сессий сервер не хранит (stateless) — его можно запускать
-в нескольких экземплярах за балансировщиком. Если `GET /me` дорогой, добавьте короткий кэш в `internal/auth/middleware.go`.
+| Метрика | Что это |
+|---|---|
+| `mcp_tool_calls_total{tool,status}`, `mcp_tool_call_duration_seconds` | все вызовы |
+| `agentapi_tool_calls_total{tool,status,reason}`, `agentapi_tool_call_duration_seconds` | `*_query` и команды |
+| `agentapi_query_rows` | записей в ответе |
 
-## Как добавить инструмент
-
-1. Если нужен новый вызов системы — метод в `internal/system` (например, `GetItem`).
-2. В `internal/tools` — входная структура, выходная структура и обработчик:
-
-```go
-type getItemInput struct {
-	ID string `json:"id" jsonschema:"id записи из search_items"`
-}
-
-func (t *Tools) getItem(ctx context.Context, req *mcp.CallToolRequest, in getItemInput) (*mcp.CallToolResult, system.Item, error) {
-	item, err := t.system.GetItem(ctx, auth.CallerOf(req).Token, in.ID)
-	if err != nil {
-		return nil, system.Item{}, errors.New("запись не найдена или недоступна") // это увидит модель
-	}
-	return nil, item, nil
-}
-```
-
-3. Строка регистрации в `Register` (или в своём `registerXxx`):
-
-```go
-mcp.AddTool(s, &mcp.Tool{Name: "get_item", Description: "...",
-	Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, t.getItem)
-```
-
-Схему аргументов go-sdk строит по полям структуры сам: `json` — имя, `jsonschema` — описание поля,
-поле без `omitempty` — обязательное. Ошибка из обработчика уходит модели как ошибка инструмента (`isError`).
-
-Большая группа инструментов — отдельный пакет со своим модулем:
-`fx.Module("orders", fx.Provide(mcpserver.AsToolset(NewOrderTools)))` и строка в `internal/app/app.go`.
-
-## Как писать инструменты для небольших моделей
-
-- **Описание — конкретное**: что делает, когда вызывать, когда *не* вызывать, что писать в аргументы,
-  что значит пустой ответ. Пример — `search_items` в `internal/tools/items.go`. Подсказку к инструменту
-  можно дополнить и в консоли платформы, не меняя сервер.
-- **Мало аргументов**, простые типы, понятные имена. Значения по умолчанию — в коде, а не на совести модели.
-- **Компактный ответ**: в контекст модели попадает до четверти её контекста (не меньше 6000 символов), остальное обрезается. Ответ запоминается в разговоре — лишние поля занимают место и в следующих вопросах.
-  Отдавайте только нужные поля, ограничивайте число записей (`limit` до 20), длинные тексты — коротко или отдельным инструментом.
-  Пустой список — `[]` и подсказка, что делать дальше (поле `note`).
-- **Ошибки — для модели**: что пошло не так и что попробовать. Без адресов, стектрейсов и ответов системы целиком.
-- **Никаких секретов в ответе и в тексте ошибки**: токены, ключи, пароли, внутренние адреса. Ответы инструментов
-  платформа проверяет на prompt injection, но утечку секрета это не отменяет.
-- Помечайте инструменты только для чтения: `ReadOnlyHint: true`. Изменяющие — отдельными инструментами
-  с явным описанием последствий.
-- В журнал сервера аргументы и ответы не пишутся (там могут быть личные данные) — только инструмент, исход, время и id сотрудника.
+В журнал аргументы и ответы не пишутся — только инструмент, форма запроса, исход, время, id человека и клиента.
 
 ## Тесты
 
-- `internal/auth/middleware_test.go` — все режимы входа: принят, чужой токен, без заголовка, служебный ключ, система недоступна.
-- `internal/app/app_test.go` — приложение целиком с поддельной системой (httptest): `initialize`,
-  `notifications/initialized`, `tools/list`, `tools/call`, `DELETE` — те же запросы и заголовки, что шлёт платформа;
-  служебный ключ видит список, но не вызывает инструменты; неверный токен — 401.
+| Тест | Что проверяет |
+|---|---|
+| `internal/app` | прокси целиком с поддельной системой: список, `whoami`, `items_query`, `item_archive` (подготовка → код → однократное выполнение с `Idempotency-Key`), платформа без человека, 401; граф самостоятельного сервера |
+| `internal/standalone` | Postgres: права строк, маска поля, подсчёт по связи, фильтр через связь, перевод с `TARGET_CHANGED` |
+| `pkg/agentapi/...` | движок, источники (одинаковые ответы memsource / Postgres / MySQL), вход, подтверждение (память и Redis), ошибки системы |

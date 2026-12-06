@@ -1,95 +1,58 @@
-// Package system — клиент API вашей системы (CRM, учёт, справочник...).
+// Package system — API вашей системы для прокси: клиент со стратегией доступа (UPSTREAM_AUTH) и проверка
+// сквозного токена (GET /me).
 //
-// ЗАГЛУШКА: адреса /me и /items и поля ответов придуманы для примера. Замените их на настоящие
-// вызовы своей системы. Остальной код сервера от этого не меняется.
+// ЗАГЛУШКА: адрес /me и поля ответа придуманы для примера. Замените их на настоящие.
 package system
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strings"
 
 	"go.uber.org/fx"
 
 	"git.infocom.lan/kyzmat-ai/mcp-template/internal/config"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/apierr"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/caller"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/upstream"
 )
 
 // Module даёт *Client.
 var Module = fx.Module("system", fx.Provide(New))
 
-// ErrUnauthorized — система не приняла токен (ответила 401 или 403).
-var ErrUnauthorized = errors.New("система не приняла токен")
-
-// maxBody ограничивает ответ системы: огромный ответ всё равно не поместится в контекст модели.
-const maxBody = 4 << 20
-
 // Client ходит в API системы.
 type Client struct {
-	baseURL string
-	// fallbackToken — ключ сервера к системе, когда токена сотрудника нет (режимы service_token, none).
-	fallbackToken string
-	http          *http.Client
+	*upstream.Client
+	// me — тот же адрес, но всегда с токеном человека: /me проверяет именно его.
+	me *upstream.Client
 }
 
 // New создаёт клиент по настройкам.
 func New(cfg *config.Config) *Client {
-	fallback := cfg.SystemToken
-	if cfg.AuthMode == config.AuthUserToken {
-		// С токенами сотрудников сервер не должен иметь своего доступа «за всех»:
-		// иначе ошибка в коде инструмента даст сотруднику чужие данные.
-		fallback = ""
-	}
-
-	return &Client{
-		baseURL:       strings.TrimRight(cfg.SystemURL, "/"),
-		fallbackToken: fallback,
-		http:          &http.Client{Timeout: cfg.SystemTimeout},
-	}
+	c := cfg.Agent.Upstream()
+	me := *c
+	me.Auth = upstream.Forward{}
+	return &Client{Client: c, me: &me}
 }
 
-// get делает GET {baseURL}{path}?{query} и разбирает JSON-ответ в out.
-// token — токен сотрудника; пустой — вызов идёт с ключом сервера (если он задан).
-func (c *Client) get(ctx context.Context, token, path string, query url.Values, out any) error {
-	u := c.baseURL + path
-	if len(query) > 0 {
-		u += "?" + query.Encode()
-	}
+// meResponse — ответ GET /me. ПОМЕНЯЙТЕ под свою систему.
+type meResponse struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Department string   `json:"department"`
+	Email      string   `json:"email"`
+	Roles      []string `json:"roles"`
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+// Me — человек по сквозному токену. 401/403 системы — UNAUTHENTICATED (ответ 401 эндпоинта),
+// недоступность — другая ошибка (500).
+func (c *Client) Me(ctx context.Context, token string) (*caller.User, error) {
+	var me meResponse
+	err := c.me.Get(ctx, caller.Caller{Token: token}, "me", nil, &me)
+	if ae := apierr.As(err); err != nil && (ae.Code == apierr.Unauthenticated || ae.Code == apierr.PermissionDenied) {
+		return nil, apierr.New(apierr.Unauthenticated, apierr.ReasonTokenInvalid, "Система не приняла токен.").WithRetry(false, 0)
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-
-	if token == "" {
-		token = c.fallbackToken
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("система недоступна: %w", err)
-	}
-	defer resp.Body.Close()
-
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return ErrUnauthorized
-	case resp.StatusCode != http.StatusOK:
-		// Тело ошибки не возвращаем: в нём могут быть внутренние подробности системы.
-		return fmt.Errorf("система ответила %d на GET %s", resp.StatusCode, path)
-	}
-
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
-		return fmt.Errorf("разбор ответа GET %s: %w", path, err)
-	}
-
-	return nil
+	return &caller.User{ID: me.ID, Name: me.Name, Roles: me.Roles,
+		Attrs: map[string]any{"department": me.Department, "email": me.Email}}, nil
 }

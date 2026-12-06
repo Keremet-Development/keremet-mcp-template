@@ -1,40 +1,24 @@
 package config
 
-import "testing"
+import (
+	"testing"
 
-func TestValidate(t *testing.T) {
-	tests := []struct {
-		name    string
-		cfg     Config
-		wantErr bool
-	}{
-		{"user_token", Config{SystemURL: "http://s", AuthMode: AuthUserToken}, false},
-		{"none", Config{SystemURL: "http://s", AuthMode: AuthNone}, false},
-		{"service_token с ключом", Config{SystemURL: "http://s", AuthMode: AuthServiceToken, ServiceToken: "k"}, false},
-		{"service_token без ключа", Config{SystemURL: "http://s", AuthMode: AuthServiceToken}, true},
-		{"нет SYSTEM_URL", Config{AuthMode: AuthNone}, true},
-		{"неизвестный режим", Config{SystemURL: "http://s", AuthMode: "oauth"}, true},
-		{"ключ платформы с user_token и ключом", Config{SystemURL: "http://s", AuthMode: AuthUserToken, ServiceToken: "k", RequirePlatformKey: true}, false},
-		{"ключ платформы без SERVICE_TOKEN", Config{SystemURL: "http://s", AuthMode: AuthUserToken, RequirePlatformKey: true}, true},
-		{"ключ платформы с service_token", Config{SystemURL: "http://s", AuthMode: AuthServiceToken, ServiceToken: "k", RequirePlatformKey: true}, true},
-	}
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/setup"
+)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.cfg.Validate(); (err != nil) != tt.wantErr {
-				t.Fatalf("Validate() = %v, ожидали ошибку: %v", err, tt.wantErr)
-			}
-		})
+func TestLoad(t *testing.T) {
+	t.Setenv("SYSTEM_URL", "http://sys")
+	t.Setenv("AUTH_MODE", "user_token")
+	t.Setenv("SHUTDOWN_TIMEOUT", "5s")
+	cfg, err := Load(setup.Proxy)
+	if err != nil || cfg.Path != "/mcp" || cfg.ShutdownTimeout.Seconds() != 5 || cfg.Agent.UserAuth != "passthrough" {
+		t.Fatalf("%v %+v", err, cfg)
 	}
-}
-
-func TestNoneWithSystemTokenRejected(t *testing.T) {
-	c := &Config{SystemURL: "http://sys", AuthMode: AuthNone, SystemToken: "server-key"}
-	if c.Validate() == nil {
-		t.Fatal("AUTH_MODE=none с SYSTEM_TOKEN должен отклоняться")
+	if _, err := Load(setup.Standalone); err == nil {
+		t.Fatal("самостоятельному нужен DATABASE_URL")
 	}
-	c.SystemToken = ""
-	if err := c.Validate(); err != nil {
-		t.Fatal(err)
+	t.Setenv("SHUTDOWN_TIMEOUT", "пять")
+	if _, err := Load(setup.Proxy); err == nil {
+		t.Fatal("плохая длительность")
 	}
 }

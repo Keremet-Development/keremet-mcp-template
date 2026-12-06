@@ -6,29 +6,34 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"git.infocom.lan/kyzmat-ai/mcp-template/internal/auth"
-	"git.infocom.lan/kyzmat-ai/mcp-template/internal/system"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/caller"
 )
 
 func (t *Tools) registerProfile(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:  "whoami",
 		Title: "Текущий сотрудник",
-		Description: "Кто задаёт вопрос: ФИО, подразделение, почта сотрудника в системе «Пример». " +
+		Description: "Кто задаёт вопрос: ФИО, подразделение, роли человека в системе «Пример». " +
 			"Вызывай, когда в вопросе есть «я», «мой», «мне» и нужно знать, кто это, " +
-			"или чтобы подставить сотрудника в другой инструмент. Аргументов нет. " +
-			"Не вызывай для поиска других сотрудников.",
+			"или чтобы подставить человека в фильтр другого инструмента. Аргументов нет.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true},
 	}, t.whoami)
 }
 
 type whoamiInput struct{}
 
-// whoami отдаёт профиль, который проверка токена уже получила из системы: повторно в систему не ходим.
-func (t *Tools) whoami(_ context.Context, req *mcp.CallToolRequest, _ whoamiInput) (*mcp.CallToolResult, system.User, error) {
-	user := auth.CallerOf(req).User
-	if user == nil {
-		return nil, system.User{}, errors.New("сервер работает без входа сотрудника: профиль неизвестен")
+type whoamiOutput struct {
+	ID    string         `json:"id"`
+	Name  string         `json:"name,omitempty"`
+	Roles []string       `json:"roles,omitempty"`
+	Attrs map[string]any `json:"attrs,omitempty"`
+}
+
+// whoami отдаёт человека, которого вход уже проверил: повторно в систему не ходим.
+func (t *Tools) whoami(ctx context.Context, _ *mcp.CallToolRequest, _ whoamiInput) (*mcp.CallToolResult, whoamiOutput, error) {
+	u := caller.From(ctx).User
+	if u == nil {
+		return nil, whoamiOutput{}, errors.New("сервер работает без входа человека: профиль неизвестен")
 	}
-	return nil, *user, nil
+	return nil, whoamiOutput{ID: u.ID, Name: u.Name, Roles: u.Roles, Attrs: u.Attrs}, nil
 }

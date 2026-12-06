@@ -10,5 +10,5 @@ import (
 
 func main() {
 	// Run запускает модули, ждёт SIGINT/SIGTERM и аккуратно всё останавливает.
-	fx.New(app.Module).Run()
+	fx.New(app.Proxy).Run()
 }
