@@ -7,6 +7,7 @@
 package mcpserver
 
 import (
+	"context"
 	"log/slog"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,7 +20,7 @@ import (
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/query"
 )
 
-// Module даёт *mcp.Server и *Handler.
+// Module даёт *Servers и *Handler.
 var Module = fx.Module("mcpserver",
 	fx.Provide(New, NewHandler),
 )
@@ -60,10 +61,30 @@ type Params struct {
 	Toolsets   []Toolset `group:"mcp_tools"`
 }
 
-// New создаёт MCP-сервер со всеми инструментами.
-func New(p Params) (*mcp.Server, error) {
-	s := mcp.NewServer(&mcp.Implementation{Name: serverName, Title: serverTitle, Version: serverVersion},
-		&mcp.ServerOptions{Instructions: instructions, Logger: p.Logger})
+// Servers — полный сервер и закрытый (пустой) для недопущенных (Caller.Denied: роль не та, человека нет
+// в системе): у закрытого пустые списки инструментов, ресурсов и промптов, а вызовы получают 403 (Handler).
+type Servers struct {
+	Full, Closed *mcp.Server
+}
+
+// capabilities объявлены явно: у закрытого сервера тоже есть tools/resources/prompts — просто пустые
+// списки, а не «метод не поддерживается» (иначе платформа сочла бы сервер сломанным).
+var capabilities = &mcp.ServerCapabilities{
+	Tools:     &mcp.ToolCapabilities{},
+	Resources: &mcp.ResourceCapabilities{},
+	Prompts:   &mcp.PromptCapabilities{},
+}
+
+// New создаёт оба сервера.
+func New(p Params) (*Servers, error) {
+	impl := &mcp.Implementation{Name: serverName, Title: serverTitle, Version: serverVersion}
+	opts := &mcp.ServerOptions{Instructions: instructions, Logger: p.Logger, Capabilities: capabilities,
+		// Списки зависят от роли и человека: кэшировать их можно только для этого человека и не дольше ответа.
+		// По умолчанию SDK пишет cacheScope "public" — промежуточный кэш отдал бы чужой роли чужой список.
+		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
+			c.CacheScope, c.TTLMs = "private", 0
+		}}
+	s := mcp.NewServer(impl, opts)
 
 	ad := &mcpadapter.Adapter{Engine: p.Engine, Gate: p.Gate, Commands: p.Commands.List, Log: p.Logger, Metrics: p.Registerer}
 	if err := ad.Register(s); err != nil {
@@ -77,5 +98,5 @@ func New(p Params) (*mcp.Server, error) {
 		return nil, err
 	}
 	s.AddReceivingMiddleware(obs.middleware)
-	return s, nil
+	return &Servers{Full: s, Closed: mcp.NewServer(impl, opts)}, nil
 }
