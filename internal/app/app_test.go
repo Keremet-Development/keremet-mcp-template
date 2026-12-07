@@ -20,6 +20,7 @@ import (
 	"go.uber.org/fx"
 
 	"git.infocom.lan/kyzmat-ai/mcp-template/internal/mcpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/i18n"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/toolsize"
 )
 
@@ -204,18 +205,35 @@ func TestPlatformWithoutUserOnlyLists(t *testing.T) {
 	}
 }
 
-// Размер tools/list: описания уходят модели в каждом запросе. Сервер сверх пределов (toolsize) не помещается
-// в контекст и ломает агентов — тест показывает это до выкладки. Таблица — go test -v -run TestToolsFitModelContext.
-func TestToolsFitModelContext(t *testing.T) {
-	s := connect(t, startMCP(t, &fakeSystem{}), headers{"X-Platform-Key": platformKey})
-	list, err := s.ListTools(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	report, problems := toolsize.Check(list.Tools)
-	t.Log("\n" + report)
-	for _, p := range problems {
-		t.Error(p)
+// Языки и размер tools/list — обязательные рекомендации (GUIDE.md, «Размер инструментов» и «Языки»):
+// инструменты на языке человека (Accept-Language: ru, ky, en) без текстов без перевода, и на каждом языке
+// в пределах toolsize. Таблица — go test -v -run TestToolsInEveryLanguage.
+func TestToolsInEveryLanguage(t *testing.T) {
+	url := startMCP(t, &fakeSystem{})
+	want := map[i18n.Lang]string{i18n.RU: "Ищет записи", i18n.KY: "Жазууларды издейт", i18n.EN: "Searches records"}
+	for _, l := range i18n.Langs {
+		stop := i18n.Track()
+		s := connect(t, url, headers{"X-Platform-Key": platformKey, "Accept-Language": string(l)})
+		list, err := s.ListTools(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range list.Tools {
+			if tool.Name == "items_query" && tool.Title != want[l] {
+				t.Errorf("%s: items_query.title = %q, ждали %q", l, tool.Title, want[l])
+			}
+		}
+		if instr := s.InitializeResult().Instructions; instr == "" || l != i18n.RU && strings.Contains(instr, "Пример системы") {
+			t.Errorf("%s: instructions не переведены: %s", l, s.InitializeResult().Instructions)
+		}
+		for _, m := range stop() {
+			t.Errorf("нет перевода: %s", m)
+		}
+		report, problems := toolsize.Check(list.Tools)
+		t.Logf("%s:\n%s", l, report)
+		for _, p := range problems {
+			t.Errorf("%s: %s", l, p)
+		}
 	}
 }
 

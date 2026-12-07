@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/i18n"
 	"slices"
 	"sort"
 	"time"
@@ -24,6 +25,8 @@ type Engine struct {
 	Location *time.Location
 	// Now — часы (для тестов).
 	Now func() time.Time
+	// Texts — переводы текстов сущностей (Title, Description, вопросы примеров, описания связей) на ky и en.
+	Texts i18n.Catalog
 }
 
 // NewEngine — движок над реестром. Реестр проверяется сразу.

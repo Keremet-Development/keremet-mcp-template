@@ -25,7 +25,8 @@ var itemStatus = schema.Values(
 	"draft", "черновик",
 	"active", "действует",
 	"archived", "в архиве",
-)
+).In("ky", "draft", "долбоор", "active", "күчүндө", "archived", "архивде").
+	In("en", "draft", "draft", "active", "active", "archived", "archived")
 
 // NewRegistry — сущности системы.
 func NewRegistry(sys *system.Client) (*schema.Registry, error) {

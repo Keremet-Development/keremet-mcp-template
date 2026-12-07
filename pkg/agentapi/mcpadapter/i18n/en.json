@@ -1,0 +1,4 @@
+{
+ " Нужно подтверждение человека: первый вызов показывает ему, что изменится; повторять вызов не нужно.": " Requires confirmation by a person: the first call shows them what will change; do not repeat the call.",
+ "Код подтверждения: только если человек сам подтвердил действие в чате. Первый вызов — без него.": "Confirmation code: only if the person confirmed the action in the chat themselves. The first call goes without it."
+}

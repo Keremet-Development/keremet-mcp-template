@@ -1,0 +1,22 @@
+{
+ "Ищет записи": "Searches records",
+ "Записи системы «Пример» (документы, договоры). Видны записи, доступные вошедшему человеку.": "Records of the «Example» system (documents, contracts). Shows the records available to the signed-in person.",
+ "Сколько действующих договоров?": "How many contracts are active?",
+ "Переносит запись в архив": "Moves a record to the archive",
+ "Перенести запись в архив. Изменяет данные: сначала вернёт, что произойдёт, и выполнится только после подтверждения человека.": "Move a record to the archive. Changes data: first returns what will happen, and runs only after a person confirms.",
+ "номер записи": "record number",
+ "Текущий сотрудник": "Current employee",
+ "Кто задаёт вопрос: ФИО, подразделение, роли человека в системе «Пример». Вызывай, когда в вопросе есть «я», «мой», «мне» и нужно знать, кто это, или чтобы подставить человека в фильтр другого инструмента. Аргументов нет.": "Who is asking: full name, department and roles of the person in the «Example» system. Call it when the question has «I», «my», «me» and you need to know who that is, or to put the person into another tool's filter. No arguments.",
+ "Пример системы: документы и архив, от имени вошедшего человека; изменения — с подтверждением.": "Example system: documents and archive, on behalf of the signed-in person; changes require confirmation.",
+ "Ищет подразделения": "Searches departments",
+ "Подразделения организации.": "Departments of the organization.",
+ "Сотрудники подразделения.": "Employees of the department.",
+ "Ищет сотрудников": "Searches employees",
+ "Сотрудники. Кадровая служба видит всех, остальные — только себя.": "Employees. HR sees everyone, others see only themselves.",
+ "Сколько сотрудников в каждом подразделении?": "How many employees are in each department?",
+ "Подразделение.": "Department.",
+ "номер сотрудника": "employee number",
+ "номер подразделения, куда перевести": "number of the department to transfer to",
+ "Переводит сотрудника в другое подразделение": "Transfers an employee to another department",
+ "Перевести сотрудника в другое подразделение. Изменяет данные: сначала вернёт, что произойдёт, и выполнится только после подтверждения человека. Номера — из employees_query и departments_query.": "Transfer an employee to another department. Changes data: first returns what will happen, and runs only after a person confirms. Numbers come from employees_query and departments_query."
+}

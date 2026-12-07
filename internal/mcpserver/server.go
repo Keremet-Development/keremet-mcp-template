@@ -8,6 +8,8 @@ package mcpserver
 
 import (
 	"context"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/texts"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/i18n"
 	"log/slog"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,6 +38,28 @@ const (
 // instructions — одна строка до ~150 символов: что умеет сервер (по ней агент выбирает сервер из каталога).
 // Как пользоваться инструментами — в их описаниях. ПОМЕНЯЙТЕ на свою систему.
 const instructions = `Пример системы: документы и архив, от имени вошедшего человека; изменения — с подтверждением.`
+
+// localizeInstructions — instructions на языке человека (Accept-Language).
+func localizeInstructions(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		res, err := next(ctx, method, req)
+		if err != nil {
+			return res, err
+		}
+		l := i18n.From(ctx)
+		switch r := res.(type) {
+		case *mcp.InitializeResult: // протокол до 2026
+			c := *r
+			c.Instructions = texts.Catalog.T(l, r.Instructions)
+			return &c, nil
+		case *mcp.DiscoverResult: // server/discover
+			c := *r
+			c.Instructions = texts.Catalog.T(l, r.Instructions)
+			return &c, nil
+		}
+		return res, nil
+	}
+}
 
 // Toolset — группа своих инструментов, которая сама добавляет себя на сервер.
 type Toolset interface {
@@ -84,7 +108,8 @@ func New(p Params) (*Servers, error) {
 		}}
 	s := mcp.NewServer(impl, opts)
 
-	ad := &mcpadapter.Adapter{Engine: p.Engine, Gate: p.Gate, Commands: p.Commands.List, Log: p.Logger, Metrics: p.Registerer}
+	ad := &mcpadapter.Adapter{Engine: p.Engine, Gate: p.Gate, Commands: p.Commands.List, Log: p.Logger, Metrics: p.Registerer,
+		Texts: texts.Catalog}
 	if err := ad.Register(s); err != nil {
 		return nil, err
 	}
@@ -95,6 +120,8 @@ func New(p Params) (*Servers, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.AddReceivingMiddleware(obs.middleware)
-	return &Servers{Full: s, Closed: mcp.NewServer(impl, opts)}, nil
+	s.AddReceivingMiddleware(obs.middleware, localizeInstructions)
+	closed := mcp.NewServer(impl, opts)
+	closed.AddReceivingMiddleware(localizeInstructions)
+	return &Servers{Full: s, Closed: closed}, nil
 }

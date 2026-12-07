@@ -12,6 +12,7 @@ import (
 
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/apierr"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/caller"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/i18n"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/upstream"
 )
 
@@ -37,6 +38,8 @@ type Guard struct {
 func (g *Guard) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := upstream.WithInbound(r.Context(), upstream.InboundFromRequest(r))
+		// язык описаний инструментов — язык человека, его передаёт платформа (i18n)
+		ctx = i18n.With(ctx, i18n.Parse(r.Header.Get("Accept-Language")))
 		c, err := g.caller(r.WithContext(ctx))
 		if err != nil {
 			g.fail(w, r, err)

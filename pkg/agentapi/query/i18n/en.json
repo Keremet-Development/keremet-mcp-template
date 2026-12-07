@@ -1,0 +1,15 @@
+{
+ "{\"поле\": значение | {\"оп\": значение}}, ключи — И; поля из fields, глубже — через точку; and, or: [...]; not. оп: eq ne gt gte lt lte in nin between is_null contains starts_with search. Даты: ISO, ДД.ММ.ГГГГ, today, -7d, start_of_month. Связь: {\"any\"|\"none\": {...}}, у «много» и {\"count\": {\"gte\": N}}.": "{\"field\": value | {\"op\": value}}, keys are combined with AND; fields from fields, deeper ones via dots; and, or: [...]; not. op: eq ne gt gte lt lte in nin between is_null contains starts_with search. Dates: ISO, DD.MM.YYYY, today, -7d, start_of_month. Relation: {\"any\"|\"none\": {...}}, for «many» also {\"count\": {\"gte\": N}}.",
+ "Подсчёт на сервере вместо выгрузки строк: {\"group_by\": [поле | {\"field\": дата, \"by\": \"month\"}], \"metrics\": {\"count\": true, \"sum\"|\"avg\"|\"min\"|\"max\"|\"count_distinct\": [поля]}, \"sort\": [\"-count\"]}. Пример: {\"group_by\": [\"state.name\"], \"metrics\": {\"count\": true}}": "Count on the server instead of fetching rows: {\"group_by\": [field | {\"field\": date, \"by\": \"month\"}], \"metrics\": {\"count\": true, \"sum\"|\"avg\"|\"min\"|\"max\"|\"count_distinct\": [fields]}, \"sort\": [\"-count\"]}. Example: {\"group_by\": [\"state.name\"], \"metrics\": {\"count\": true}}",
+ "{\"связь\": {\"fields\": [...], \"expand\": {...}}}, до {depth} уровней; у «много» и filter, sort, limit ≤{limit}.": "{\"relation\": {\"fields\": [...], \"expand\": {...}}}, up to {depth} levels; for «many» also filter, sort, limit ≤{limit}.",
+ "Нельзя: {list}.": "Not filterable: {list}.",
+ "Справочники — по названию: {list}.": "Dictionaries — by name: {list}.",
+ ", много": ", many",
+ "Только доступные вам записи.": "Only records available to you.",
+ "Даты — {tz}.": "Dates — {tz}.",
+ "Пример: «{q}» → {args}": "Example: «{q}» → {args}",
+ "Нет — {list}.": "Default — {list}.",
+ "Поля: {list}.": "Fields: {list}.",
+ "{list}; «-поле» — по убыванию.": "{list}; «-field» — descending.",
+ "0 — только total.": "0 — total only."
+}

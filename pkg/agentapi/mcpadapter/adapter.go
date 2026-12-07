@@ -9,9 +9,11 @@ package mcpadapter
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,6 +22,7 @@ import (
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/action"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/apierr"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/caller"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/i18n"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/query"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/upstream"
 )
@@ -34,6 +37,11 @@ type Adapter struct {
 	Metrics prometheus.Registerer
 	// CommandVisible — видна ли команда вызывающему в tools/list; nil — всем допущенным.
 	CommandVisible func(ctx context.Context, c caller.Caller, name string) bool
+	// Texts — переводы на ky и en текстов команд и своих инструментов (title, description, описания
+	// аргументов) по русскому тексту. Тексты сущностей — Engine.Texts.
+	Texts i18n.Catalog
+
+	localized sync.Map // i18n.Lang → map[имя]*mcp.Tool: инструменты *_query на этом языке
 
 	m       *metrics
 	entity  map[string]string // инструмент → сущность
@@ -68,12 +76,7 @@ func (a *Adapter) Register(s *mcp.Server) error {
 				a.log().Warn("схема инструмента слишком большая — короткий режим без enum путей: упростите или разбейте реестр",
 					slog.String("tool", t.Name), slog.Int("size", query.Size(t.Name, t.Description, t.InputSchema)))
 			}
-			s.AddTool(&mcp.Tool{
-				Name: t.Name, Title: t.Title, Description: t.Description,
-				InputSchema: t.InputSchema, OutputSchema: t.OutputSchema,
-				// у читающего destructive и idempotent не значат ничего, title — уже выше: лишнее уходит модели в каждом запросе
-				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)},
-			}, a.queryHandler(t.Name, t.Entity))
+			s.AddTool(queryTool(t), a.queryHandler(t.Name, t.Entity))
 		}
 	}
 	if a.Gate != nil && a.Gate.Mode != action.Disabled {
@@ -93,6 +96,24 @@ func (a *Adapter) Register(s *mcp.Server) error {
 	s.AddReceivingMiddleware(a.filterLists)
 	return nil
 }
+
+func queryTool(t query.Tool) *mcp.Tool {
+	tool := &mcp.Tool{
+		Name: t.Name, Title: t.Title, Description: t.Description, InputSchema: t.InputSchema,
+		// у читающего destructive и idempotent не значат ничего, title — уже выше: лишнее уходит модели в каждом запросе
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)},
+	}
+	if t.OutputSchema != nil {
+		tool.OutputSchema = t.OutputSchema
+	}
+	return tool
+}
+
+//go:embed i18n/*.json
+var textsFS embed.FS
+
+// texts — переводы текстов адаптера (ky, en).
+var texts = i18n.MustLoad(textsFS, "i18n")
 
 const commandNote = " Нужно подтверждение человека: первый вызов показывает ему, что изменится; повторять вызов не нужно."
 
@@ -262,7 +283,8 @@ func (a *Adapter) filterLists(next mcp.MethodHandler) mcp.MethodHandler {
 		}
 		c := caller.From(ctx)
 		if c.DiscoveryOnly {
-			return res, nil
+			list.Tools = a.localize(ctx, list.Tools)
+			return list, nil
 		}
 		if c.Denied != "" {
 			return &mcp.ListToolsResult{Tools: []*mcp.Tool{}}, nil
@@ -279,7 +301,69 @@ func (a *Adapter) filterLists(next mcp.MethodHandler) mcp.MethodHandler {
 			}
 			kept = append(kept, t)
 		}
-		list.Tools = kept
+		list.Tools = a.localize(ctx, kept)
 		return list, nil
 	}
+}
+
+// localize — инструменты на языке запроса (Accept-Language → i18n.With в auth.Guard). Зарегистрированные
+// инструменты не меняются: на каждый язык — копии.
+func (a *Adapter) localize(ctx context.Context, tools []*mcp.Tool) []*mcp.Tool {
+	l := i18n.From(ctx)
+	if l == i18n.RU {
+		return tools
+	}
+	cat := texts.Merge(a.Texts)
+	queries := a.queryTools(l)
+	out := make([]*mcp.Tool, len(tools))
+	for i, t := range tools {
+		if q, ok := queries[t.Name]; ok {
+			out[i] = q
+			continue
+		}
+		c := *t
+		c.Title = cat.T(l, t.Title)
+		if cmd, ok := a.command[t.Name]; ok {
+			c.Description = cat.T(l, cmd.Spec().Description) + cat.T(l, commandNote)
+		} else {
+			c.Description = cat.T(l, t.Description)
+		}
+		c.InputSchema = cat.Localize(l, asJSON(t.InputSchema))
+		if t.OutputSchema != nil {
+			c.OutputSchema = cat.Localize(l, asJSON(t.OutputSchema))
+		}
+		out[i] = &c
+	}
+	return out
+}
+
+// queryTools — инструменты *_query на языке l (строятся один раз на язык).
+func (a *Adapter) queryTools(l i18n.Lang) map[string]*mcp.Tool {
+	if v, ok := a.localized.Load(l); ok {
+		return v.(map[string]*mcp.Tool)
+	}
+	m := map[string]*mcp.Tool{}
+	if a.Engine != nil {
+		for _, t := range a.Engine.ToolsIn(l) {
+			m[t.Name] = queryTool(t)
+		}
+	}
+	a.localized.Store(l, m)
+	return m
+}
+
+// asJSON — схема как обычное JSON-значение (go-sdk хранит и *jsonschema.Schema).
+func asJSON(v any) any {
+	if m, ok := v.(map[string]any); ok {
+		return m
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	var out any
+	if json.Unmarshal(b, &out) != nil {
+		return v
+	}
+	return out
 }

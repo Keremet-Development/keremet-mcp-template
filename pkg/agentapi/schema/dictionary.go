@@ -54,6 +54,28 @@ func Values(pairs ...any) Static {
 	return out
 }
 
+// In — названия на другом языке (ky, en): пары код, название. Сервер ищет значение по названию на любом
+// из языков, а в описании filter модель видит названия на своём.
+func (s Static) In(lang string, pairs ...any) Static {
+	if len(pairs)%2 != 0 {
+		panic("schema.Static.In: пары код, название")
+	}
+	out := make(Static, len(s))
+	for i, v := range s {
+		labels := map[string]string{}
+		for k, l := range v.Labels {
+			labels[k] = l
+		}
+		for j := 0; j < len(pairs); j += 2 {
+			if fmt.Sprint(pairs[j]) == fmt.Sprint(v.Code) {
+				labels[lang] = fmt.Sprint(pairs[j+1])
+			}
+		}
+		out[i] = DictValue{Code: v.Code, Labels: labels}
+	}
+	return out
+}
+
 // Cached — справочник из источника с кэшем (значения из системы меняются редко).
 type Cached struct {
 	Load func(ctx context.Context) ([]DictValue, error)

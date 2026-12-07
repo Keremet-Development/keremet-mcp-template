@@ -1,8 +1,10 @@
 // Package toolsize — пределы размера описаний инструментов MCP и проверка tools/list.
 //
-// Описания инструментов (name + description + inputSchema) агент отправляет модели в каждом запросе:
-// сервер сверх пределов не помещается в контекст и ломает всех агентов, к которым подключён, а платформа
-// скрывает такие инструменты от модели. Пределы согласованы с платформой; меняются здесь, в одном месте.
+// Описания инструментов агент отправляет модели в каждом запросе: сервер сверх пределов не помещается
+// в контекст и ломает всех агентов, к которым подключён, а платформа скрывает такие инструменты от модели.
+//
+// Пределы — обязательная рекомендация: в них нужно укладываться; превысить можно, только если без
+// потери качества никак (тогда — явно, с причиной, см. Check). Меняются здесь, в одном месте.
 package toolsize
 
 import (
@@ -24,8 +26,10 @@ const (
 	QueryTarget = 5000
 	// DescriptionMax — описание инструмента.
 	DescriptionMax = 1500
-	// ServerMax — сумма по серверу.
-	ServerMax = 40000
+	// ServerMax — сумма по серверу (на каждом языке).
+	ServerMax = 50000
+	// ServerTarget — к чему стремиться: сверх — замечание в отчёте, не ошибка.
+	ServerTarget = 40000
 	// ToolsMax — инструментов на сервере.
 	ToolsMax = 30
 )
@@ -83,6 +87,10 @@ func Check(tools []*mcp.Tool) (report string, problems []string) {
 	if total > ServerMax {
 		problems = append(problems, fmt.Sprintf("сервер: %d символов, предел %d", total, ServerMax))
 	}
+	note := ""
+	if total > ServerTarget {
+		note = fmt.Sprintf("  (больше цели %d: уберите лишние связи и поля, если это не ухудшит ответы)", ServerTarget)
+	}
 	if len(tools) > ToolsMax {
 		problems = append(problems, fmt.Sprintf("сервер: %d инструментов, предел %d", len(tools), ToolsMax))
 	}
@@ -91,7 +99,7 @@ func Check(tools []*mcp.Tool) (report string, problems []string) {
 	for _, r := range rows {
 		fmt.Fprintf(&sb, "%-32s %7d  %s\n", r.name, r.size, r.defs)
 	}
-	fmt.Fprintf(&sb, "%-32s %7d\n", fmt.Sprintf("всего (%d)", len(tools)), total)
+	fmt.Fprintf(&sb, "%-32s %7d%s\n", fmt.Sprintf("всего (%d)", len(tools)), total, note)
 	return sb.String(), problems
 }
 

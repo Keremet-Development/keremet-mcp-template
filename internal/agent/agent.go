@@ -9,6 +9,7 @@ package agent
 
 import (
 	"context"
+	"git.infocom.lan/kyzmat-ai/mcp-template/internal/texts"
 
 	"go.uber.org/fx"
 
@@ -41,7 +42,12 @@ func NewEngine(cfg *config.Config, reg *schema.Registry) (*query.Engine, error) 
 	if cfg.Agent.ResponseBudget > 0 {
 		reg.Limits.ResponseBudget = cfg.Agent.ResponseBudget
 	}
-	return query.NewEngine(reg, cfg.Agent.CursorSecret)
+	eng, err := query.NewEngine(reg, cfg.Agent.CursorSecret)
+	if err != nil {
+		return nil, err
+	}
+	eng.Texts = texts.Catalog
+	return eng, nil
 }
 
 // GateParams — зависимости шлюза. System нет у самостоятельного сервера.
