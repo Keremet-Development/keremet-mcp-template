@@ -20,6 +20,7 @@ import (
 	"go.uber.org/fx"
 
 	"git.infocom.lan/kyzmat-ai/mcp-template/internal/mcpserver"
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/toolsize"
 )
 
 // Сквозной тест прокси: приложение целиком (без портов) перед httptest, поддельная система, клиент MCP
@@ -200,6 +201,21 @@ func TestPlatformWithoutUserOnlyLists(t *testing.T) {
 		if !isErr || !strings.Contains(text, "DISCOVERY_ONLY") {
 			t.Fatalf("%s без человека: %q", name, text)
 		}
+	}
+}
+
+// Размер tools/list: описания уходят модели в каждом запросе. Сервер сверх пределов (toolsize) не помещается
+// в контекст и ломает агентов — тест показывает это до выкладки. Таблица — go test -v -run TestToolsFitModelContext.
+func TestToolsFitModelContext(t *testing.T) {
+	s := connect(t, startMCP(t, &fakeSystem{}), headers{"X-Platform-Key": platformKey})
+	list, err := s.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, problems := toolsize.Check(list.Tools)
+	t.Log("\n" + report)
+	for _, p := range problems {
+		t.Error(p)
 	}
 }
 

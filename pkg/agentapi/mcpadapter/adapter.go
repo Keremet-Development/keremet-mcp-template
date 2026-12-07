@@ -64,6 +64,10 @@ func (a *Adapter) Register(s *mcp.Server) error {
 	if a.Engine != nil {
 		for _, t := range a.Engine.Tools() {
 			a.entity[t.Name] = t.Entity
+			if t.Short {
+				a.log().Warn("схема инструмента слишком большая — короткий режим без enum путей: упростите или разбейте реестр",
+					slog.String("tool", t.Name), slog.Int("size", query.Size(t.Name, t.Description, t.InputSchema)))
+			}
 			s.AddTool(&mcp.Tool{
 				Name: t.Name, Title: t.Title, Description: t.Description,
 				InputSchema: t.InputSchema, OutputSchema: t.OutputSchema,
@@ -91,8 +95,7 @@ func (a *Adapter) Register(s *mcp.Server) error {
 	return nil
 }
 
-const commandNote = " Изменяет данные: выполняется только после подтверждения человека. Первый вызов готовит действие и " +
-	"показывает человеку, что изменится; повторять вызов не нужно."
+const commandNote = " Нужно подтверждение человека: первый вызов показывает ему, что изменится; повторять вызов не нужно."
 
 func (a *Adapter) registerMetrics() error {
 	if a.Metrics == nil || a.m != nil {

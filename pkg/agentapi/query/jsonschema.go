@@ -1,19 +1,36 @@
 package query
 
 import (
+	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
+	"unicode/utf8"
 
-	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/expr"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/schema"
 )
 
-// maxEnumValues — справочник длиннее не кладётся в enum схемы: сервер ищет по названию сам.
-const maxEnumValues = 50
+// Описания инструментов уходят модели в каждом запросе, поэтому схема *_query плоская:
+//   - во входной схеме перечислены только пути глубины 1 (enum у fields);
+//   - операторы, синтаксис условий и дат — один раз, в описании filter;
+//   - связи в filter и expand — открытые объекты со ссылкой на инструмент цели, без рекурсивных $defs;
+//   - outputSchema без развёртки записей.
+//
+// Остальное (пути глубже, операторы, условия на связи) проверяет компилятор запроса и отвечает ошибкой
+// с подсказкой — модель исправит вызов. Пределы размера — пакет toolsize.
 
-// pathDepth — глубина путей через связи «один» в fields и filter.
-const pathDepth = 2
+// schemaPathDepth — глубина путей, перечисленных во входной схеме. Сервер принимает и глубже (Limits).
+const schemaPathDepth = 1
+
+// maxListedValues — статический справочник до стольких значений перечисляется в описании filter;
+// длиннее — сервер ищет по названию сам.
+const maxListedValues = 8
+
+// shortModeAt — схема длиннее (символов) строится в коротком режиме: пути — только текстом в описании.
+const shortModeAt = 5000
+
+const filterSyntax = `{"поле": значение | {"оператор": значение}}, ключи — И; поля — из fields и глубже через точку; ` +
+	`and, or: [условия]; not. Операторы: eq ne gt gte lt lte in nin between is_null contains starts_with search. ` +
+	`Даты: ISO, today, -7d, start_of_month… Связь: {"any"|"none": условие}, у «много» и {"count": {"gte": N}}.`
 
 // Tool — описание инструмента *_query для регистрации в MCP.
 type Tool struct {
@@ -23,6 +40,15 @@ type Tool struct {
 	Description  string
 	InputSchema  map[string]any
 	OutputSchema map[string]any
+	// Short — схема не уложилась в предел и построена в коротком режиме (без enum путей): реестр
+	// стоит упростить или разбить. Адаптер пишет предупреждение при старте.
+	Short bool
+}
+
+// Size — размер описания так, как его считает платформа: name + description + inputSchema (JSON), в символах.
+func Size(name, description string, input any) int {
+	b, _ := json.Marshal(input)
+	return utf8.RuneCountInString(name) + utf8.RuneCountInString(description) + utf8.RuneCount(b)
 }
 
 // Tools — инструменты всех корневых сущностей (с Tool) в порядке добавления.
@@ -32,66 +58,58 @@ func (e *Engine) Tools() []Tool {
 		if ent.Tool == "" {
 			continue
 		}
-		g := &schemaGen{reg: e.Registry, defs: map[string]any{}}
-		in := g.input(ent)
-		out = append(out, Tool{
+		g := &schemaGen{reg: e.Registry}
+		t := Tool{
 			Name:         ent.Tool,
 			Entity:       ent.Name,
 			Title:        ent.Title,
 			Description:  g.description(ent, e.zone()),
-			InputSchema:  in,
-			OutputSchema: g.output(ent),
-		})
+			InputSchema:  g.input(ent, false),
+			OutputSchema: output(),
+		}
+		if Size(t.Name, t.Description, t.InputSchema) > shortModeAt {
+			t.InputSchema, t.Short = g.input(ent, true), true
+		}
+		out = append(out, t)
 	}
 	return out
 }
 
 type schemaGen struct {
-	reg  *schema.Registry
-	defs map[string]any
+	reg *schema.Registry
 }
 
-func obj(props map[string]any, extra ...any) map[string]any {
-	m := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
-	for i := 0; i+1 < len(extra); i += 2 {
-		m[extra[i].(string)] = extra[i+1]
-	}
-	return m
-}
-
-func ref(name string) map[string]any { return map[string]any{"$ref": "#/$defs/" + name} }
-
-func (g *schemaGen) input(e *schema.Entity) map[string]any {
+func (g *schemaGen) input(e *schema.Entity, short bool) map[string]any {
 	lim := g.reg.LimitsOf(e)
 	key, _ := e.Field(e.Key)
-	props := map[string]any{
-		"ids": map[string]any{"type": "array", "items": g.scalar(key), "maxItems": lim.MaxIDs,
-			"description": "Выборка по ключам пакетом (вместо вызова на каждую запись)."},
-		"fields": g.fieldsRef(e),
-		"filter": g.filterRef(e),
-		"expand": g.expandRef(e, lim.MaxExpandDepth),
-		"sort":   g.sortSchema(e),
-		"limit": map[string]any{"type": "integer", "minimum": 0, "maximum": lim.MaxLimit, "default": lim.DefaultLimit,
-			"description": "Сколько записей верхнего уровня."},
-		"cursor": map[string]any{"type": "string",
-			"description": "next_cursor прошлого ответа; остальные параметры — те же."},
-		"aggregate": g.aggregateSchema(e, lim),
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"ids": map[string]any{"type": "array", "items": map[string]any{"type": fieldJSONType(key.Type)}, "maxItems": lim.MaxIDs,
+				"description": "Записи по ключам — одним вызовом."},
+			"fields": g.fieldsSchema(e, short),
+			"filter": g.filterSchema(e),
+			"expand": g.expandSchema(e, lim),
+			"sort":   sortSchema(e),
+			"limit": map[string]any{"type": "integer", "minimum": 0, "maximum": lim.MaxLimit, "default": lim.DefaultLimit,
+				"description": "0 — только total."},
+			"cursor":    map[string]any{"type": "string", "description": "next_cursor прошлого ответа."},
+			"aggregate": aggregateSchema(lim),
+		},
+		"additionalProperties": false,
 	}
-	s := obj(props)
-	s["$defs"] = g.defs
-	return s
 }
 
 // --- поля ---
 
-func (g *schemaGen) fieldsRef(e *schema.Entity) map[string]any {
-	name := "fields_" + e.Name
-	if _, ok := g.defs[name]; !ok {
-		g.defs[name] = map[string]any{"type": "array", "uniqueItems": true,
-			"items":       map[string]any{"type": "string", "enum": g.reg.Paths(e, pathDepth)},
-			"description": fmt.Sprintf("Поля; через связи «один» — путём через точку. Нет — %s.", strings.Join(defaultFields(e), ", "))}
+func (g *schemaGen) fieldsSchema(e *schema.Entity, short bool) map[string]any {
+	paths := g.reg.Paths(e, schemaPathDepth)
+	def := fmt.Sprintf("Нет — %s.", strings.Join(defaultFields(e), ", "))
+	if short {
+		return map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+			"description": "Поля: " + strings.Join(paths, ", ") + ". " + def}
 	}
-	return ref(name)
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": paths}, "description": def}
 }
 
 func defaultFields(e *schema.Entity) []string {
@@ -107,18 +125,16 @@ func defaultFields(e *schema.Entity) []string {
 	return out
 }
 
-func (g *schemaGen) sortSchema(e *schema.Entity) map[string]any {
+func sortSchema(e *schema.Entity) map[string]any {
 	var keys []string
 	for _, f := range e.Fields {
 		if f.Sortable && f.Deprecated == "" {
-			keys = append(keys, f.Name, "-"+f.Name)
+			keys = append(keys, f.Name)
 		}
 	}
-	return map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string", "enum": keys},
-		"description": "Порядок; «-» — по убыванию. Ключ добавляется последним сам."}
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+		"description": strings.Join(keys, ", ") + "; «-поле» — по убыванию."}
 }
-
-// --- значения ---
 
 func fieldJSONType(t schema.Type) string {
 	switch t {
@@ -132,25 +148,9 @@ func fieldJSONType(t schema.Type) string {
 	return "string"
 }
 
-// scalar — значение поля во входе (фильтр, ids).
-func (g *schemaGen) scalar(f *schema.Field) map[string]any {
-	s := map[string]any{"type": fieldJSONType(f.Type)}
-	switch f.Type {
-	case schema.Date, schema.DateTime:
-		s["description"] = "ISO 8601 или now, today, ±N(d|w|m|y), start_of_week|month|quarter|year"
-	case schema.Enum:
-		if labels := staticLabels(f, g.reg.Language); labels != nil {
-			s["enum"] = labels
-		} else {
-			s["description"] = "название или код из справочника"
-		}
-	}
-	return s
-}
-
 func staticLabels(f *schema.Field, lang string) []string {
 	st, ok := f.Dictionary.(schema.Static)
-	if !ok || len(st) > maxEnumValues {
+	if !ok || len(st) > maxListedValues {
 		return nil
 	}
 	out := make([]string, len(st))
@@ -160,233 +160,109 @@ func staticLabels(f *schema.Field, lang string) []string {
 	return out
 }
 
-// output — значение поля в ответе.
-func (g *schemaGen) outScalar(f *schema.Field) map[string]any {
-	s := g.scalar(f)
-	delete(s, "description")
-	switch f.Type {
-	case schema.Date:
-		s["format"] = "date"
-	case schema.DateTime:
-		s["format"] = "date-time"
-	}
-	if f.Description != "" {
-		s["description"] = f.Description
-	}
-	s["type"] = []string{s["type"].(string), "null"}
-	if f.Visibility != nil && f.Mask != nil {
-		// маскированное значение — строка
-		s["type"] = []string{s["type"].([]string)[0], "string", "null"}
-		delete(s, "enum")
-	}
-	return s
-}
-
 // --- фильтр ---
 
-func opsSchema(f *schema.Field, val map[string]any) map[string]any {
-	props := map[string]any{}
-	list := map[string]any{"type": "array", "items": val}
-	for _, op := range f.Type.Operators() {
-		switch op {
-		case expr.In, expr.Nin:
-			props[string(op)] = list
-		case expr.Between:
-			props[string(op)] = map[string]any{"type": "array", "items": val, "minItems": 2, "maxItems": 2}
-		case expr.IsNull:
-			props[string(op)] = map[string]any{"type": "boolean"}
-		case expr.Search:
-			if f.Searchable {
-				props[string(op)] = map[string]any{"type": "string", "description": "нечёткий поиск"}
+func (g *schemaGen) filterSchema(e *schema.Entity) map[string]any {
+	var closed, search, dicts []string
+	for _, path := range g.reg.Paths(e, schemaPathDepth) {
+		p, err := g.reg.ResolvePath(e, path)
+		if err != nil {
+			continue
+		}
+		f := p.Field
+		switch {
+		case !f.Filterable:
+			closed = append(closed, path)
+			continue
+		case f.Searchable:
+			search = append(search, path)
+		}
+		if f.Dictionary != nil && !strings.Contains(path, ".") {
+			if labels := staticLabels(f, g.reg.Language); labels != nil {
+				dicts = append(dicts, path+": "+strings.Join(labels, "|"))
+			} else {
+				dicts = append(dicts, path)
 			}
-		default:
-			props[string(op)] = val
 		}
 	}
-	return obj(props, "minProperties", 1)
+	text := filterSyntax
+	if len(closed) > 0 {
+		text += " Нельзя: " + strings.Join(closed, ", ") + "."
+	}
+	if len(search) > 0 {
+		text += " search: " + strings.Join(search, ", ") + "."
+	}
+	if len(dicts) > 0 {
+		text += " Справочники — по названию: " + strings.Join(dicts, "; ") + "."
+	}
+	props := map[string]any{}
+	for _, rel := range e.Relations {
+		if rel.Cardinality == schema.Many {
+			props[rel.Name] = map[string]any{"type": "object", "description": g.about(rel.Target)}
+		}
+	}
+	return map[string]any{"type": "object", "properties": props, "additionalProperties": true, "description": text}
 }
 
-func (g *schemaGen) filterRef(e *schema.Entity) map[string]any {
-	name := "filter_" + e.Name
-	if _, ok := g.defs[name]; ok {
-		return ref(name)
+// about — цель связи для модели: инструмент, если есть, иначе имя сущности.
+func (g *schemaGen) about(target string) string {
+	if t, ok := g.reg.Entity(target); ok && t.Tool != "" {
+		return t.Tool
 	}
-	g.defs[name] = nil // занять имя до рекурсии
-	props := map[string]any{
-		"and": map[string]any{"type": "array", "items": ref(name)},
-		"or":  map[string]any{"type": "array", "items": ref(name)},
-		"not": ref(name),
-	}
-	for _, path := range g.reg.Paths(e, pathDepth) {
-		p, err := g.reg.ResolvePath(e, path)
-		if err != nil || !p.Field.Filterable {
-			continue
-		}
-		val := g.scalar(p.Field)
-		props[path] = map[string]any{"anyOf": []any{val, opsSchema(p.Field, val)}}
-	}
-	for _, rel := range e.Relations {
-		t, ok := g.reg.Entity(rel.Target)
-		if !ok {
-			continue
-		}
-		q := map[string]any{"any": g.filterRef(t), "none": g.filterRef(t)}
-		if rel.Cardinality == schema.Many {
-			cnt := map[string]any{"type": "integer", "minimum": 0}
-			q["count"] = map[string]any{"anyOf": []any{cnt, obj(map[string]any{
-				"eq": cnt, "ne": cnt, "gt": cnt, "gte": cnt, "lt": cnt, "lte": cnt}, "minProperties", 1)}}
-		}
-		props[rel.Name] = obj(q, "minProperties", 1, "maxProperties", 1)
-	}
-	g.defs[name] = obj(props, "description", "Условие: ключи — И; значение — равенство или объект операторов.")
-	return ref(name)
+	return target
 }
 
 // --- expand ---
 
-func (g *schemaGen) expandRef(e *schema.Entity, depth int) map[string]any {
-	name := fmt.Sprintf("expand_%s_%d", e.Name, depth)
-	if _, ok := g.defs[name]; ok {
-		return ref(name)
-	}
-	g.defs[name] = nil
-	lim := g.reg.LimitsOf(e)
+func (g *schemaGen) expandSchema(e *schema.Entity, lim schema.Limits) map[string]any {
 	props := map[string]any{}
 	for _, rel := range e.Relations {
-		t, ok := g.reg.Entity(rel.Target)
-		if !ok {
-			continue
-		}
-		spec := map[string]any{"fields": g.fieldsRef(t)}
-		if depth > 1 {
-			spec["expand"] = g.expandRef(t, depth-1)
-		}
+		desc := g.about(rel.Target)
 		if rel.Cardinality == schema.Many {
-			spec["filter"] = g.filterRef(t)
-			spec["sort"] = g.sortSchema(t)
-			spec["limit"] = map[string]any{"type": "integer", "minimum": 0, "maximum": lim.MaxExpandLimit,
-				"default": lim.DefaultExpandLimit, "description": "0 — только total"}
+			desc += ", много"
 		}
-		desc := rel.Description
-		if desc == "" {
-			desc = fmt.Sprintf("связь «%s» → %s", cardinality(rel.Cardinality), rel.Target)
+		if rel.Description != "" {
+			desc = rel.Description + "; " + desc
 		}
-		props[rel.Name] = obj(spec, "description", desc)
+		props[rel.Name] = map[string]any{"type": "object", "description": desc}
 	}
-	g.defs[name] = obj(props, "description", "Вложенные связи в том же ответе (вместо отдельных вызовов).")
-	return ref(name)
-}
-
-func cardinality(c schema.Cardinality) string {
-	if c == schema.Many {
-		return "много"
-	}
-	return "один"
+	return map[string]any{"type": "object", "properties": props, "additionalProperties": false,
+		"description": fmt.Sprintf(`{"связь": {"fields": [...], "expand": {...}}}, до %d уровней; у «много» и filter, sort, limit ≤%d.`,
+			lim.MaxExpandDepth, lim.MaxExpandLimit)}
 }
 
 // --- aggregate ---
 
-func (g *schemaGen) aggregateSchema(e *schema.Entity, lim schema.Limits) map[string]any {
-	var groupable, numeric, dates []string
-	for _, path := range g.reg.Paths(e, pathDepth) {
-		p, err := g.reg.ResolvePath(e, path)
-		if err != nil || !p.Field.Groupable {
-			continue
-		}
-		groupable = append(groupable, path)
-		switch p.Field.Type {
-		case schema.Integer, schema.Number:
-			numeric = append(numeric, path)
-		case schema.Date, schema.DateTime:
-			dates = append(dates, path)
-		}
-	}
-	// метрики по числам — и по негруппируемым числовым полям сущности
-	for _, f := range e.Fields {
-		if (f.Type == schema.Integer || f.Type == schema.Number) && f.Deprecated == "" && !slices.Contains(numeric, f.Name) {
-			numeric = append(numeric, f.Name)
-		}
-	}
-	strEnum := func(v []string) map[string]any {
-		return map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string", "enum": v}}
-	}
-	groupItem := []any{map[string]any{"type": "string", "enum": groupable}}
-	if len(dates) > 0 {
-		groupItem = append(groupItem, obj(map[string]any{
-			"field": map[string]any{"type": "string", "enum": dates},
-			"by":    map[string]any{"type": "string", "enum": []string{"day", "week", "month", "quarter", "year"}},
-		}, "required", []string{"field", "by"}))
-	}
-	metrics := map[string]any{"count": map[string]any{"type": "boolean"}}
-	if len(numeric) > 0 {
-		for _, fn := range []string{"sum", "avg", "min", "max"} {
-			metrics[fn] = strEnum(numeric)
-		}
-	}
-	if len(groupable) > 0 {
-		metrics["count_distinct"] = strEnum(groupable)
-	}
-	return obj(map[string]any{
-		"group_by": map[string]any{"type": "array", "items": map[string]any{"anyOf": groupItem}},
-		"metrics":  obj(metrics),
-		"sort": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-			"description": "по ключам группировки или метрикам: -count, avg_<поле>"},
-		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": lim.MaxGroups, "default": lim.DefaultLimit},
-	}, "description", "Посчитать или сгруппировать на сервере вместо выгрузки строк. Нельзя вместе с fields, expand, sort, limit, cursor.")
+func aggregateSchema(lim schema.Limits) map[string]any {
+	return map[string]any{"type": "object", "properties": map[string]any{
+		"group_by": map[string]any{"type": "array", "items": map[string]any{"anyOf": []any{
+			map[string]any{"type": "string"}, map[string]any{"type": "object"}}},
+			"description": `поля или {"field": дата, "by": day|week|month|quarter|year}`},
+		"metrics": map[string]any{"type": "object",
+			"description": `{"count": true, "count_distinct"|"sum"|"avg"|"min"|"max": [поля]}`},
+		"sort":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "-count, sum_<поле>…"},
+		"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": lim.MaxGroups},
+	}, "additionalProperties": false, "description": "Подсчёт на сервере вместо выгрузки строк."}
 }
 
 // --- ответ ---
 
-func (g *schemaGen) output(e *schema.Entity) map[string]any {
-	nullableInt := map[string]any{"type": []string{"integer", "null"}}
-	groups := map[string]any{"type": "array", "items": map[string]any{"type": "object",
-		"properties": map[string]any{"key": map[string]any{"type": "object"}, "count": map[string]any{"type": "integer"}},
-		"required":   []string{"key"}}}
+// output — оболочка ответа; записи без развёртки (их поля описаны во входной схеме).
+func output() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"items":        map[string]any{"type": "array", "items": g.record(e, 1+g.reg.LimitsOf(e).MaxExpandDepth, map[string]bool{})},
-			"total":        nullableInt,
+			"items":        map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
+			"total":        map[string]any{"type": []string{"integer", "null"}},
 			"returned":     map[string]any{"type": "integer"},
 			"truncated":    map[string]any{"type": "boolean"},
 			"next_cursor":  map[string]any{"type": "string"},
 			"notes":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"groups":       groups,
+			"groups":       map[string]any{"type": "array", "items": map[string]any{"type": "object"}},
 			"total_groups": map[string]any{"type": "integer"},
 		},
 		"required": []string{"truncated", "notes"},
 	}
-}
-
-// record — запись сущности в ответе: все поля необязательны, связи — вложенные объекты или {items,total,truncated}.
-func (g *schemaGen) record(e *schema.Entity, depth int, seen map[string]bool) map[string]any {
-	props := map[string]any{}
-	for i := range e.Fields {
-		f := &e.Fields[i]
-		if f.Deprecated == "" {
-			props[f.Name] = g.outScalar(f)
-		}
-	}
-	if depth > 0 {
-		for _, rel := range e.Relations {
-			t, ok := g.reg.Entity(rel.Target)
-			if !ok {
-				continue
-			}
-			child := g.record(t, depth-1, seen)
-			if rel.Cardinality == schema.Many {
-				props[rel.Name] = map[string]any{"type": "object", "properties": map[string]any{
-					"items":     map[string]any{"type": "array", "items": child},
-					"total":     map[string]any{"type": []string{"integer", "null"}},
-					"truncated": map[string]any{"type": "boolean"},
-				}}
-			} else {
-				child["type"] = []string{"object", "null"}
-				props[rel.Name] = child
-			}
-		}
-	}
-	return map[string]any{"type": "object", "properties": props}
 }
 
 // --- описание ---
@@ -395,27 +271,9 @@ func (g *schemaGen) description(e *schema.Entity, tz string) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(e.Description))
 	if e.Rows != nil {
-		b.WriteString(" Видны только записи, доступные вам в системе.")
+		b.WriteString(" Только доступные вам записи.")
 	}
-	var rels []string
-	for _, rel := range e.Relations {
-		rels = append(rels, rel.Name)
-	}
-	if len(rels) > 0 {
-		fmt.Fprintf(&b, " В одном вызове: поля связей через точку, expand (%s), фильтр через связи (any, none, count).",
-			strings.Join(rels, ", "))
-	}
-	var dicts []string
-	for _, f := range e.Fields {
-		if f.Dictionary != nil {
-			dicts = append(dicts, f.Name)
-		}
-	}
-	if len(dicts) > 0 {
-		fmt.Fprintf(&b, " Справочники (%s) фильтруются по названию.", strings.Join(dicts, ", "))
-	}
-	b.WriteString(" Чтобы посчитать или сгруппировать — aggregate, не выгружайте строки. Для многих записей по ключам — ids одним вызовом.")
-	fmt.Fprintf(&b, " Даты — в часовом поясе %s.", tz)
+	fmt.Fprintf(&b, " Связи, подсчёт (aggregate), пакет по ключам (ids) — в одном вызове. Даты — %s.", tz)
 	if len(e.Examples) > 0 {
 		ex := e.Examples[0]
 		fmt.Fprintf(&b, " Пример: «%s» → %s", ex.Question, ex.Arguments)

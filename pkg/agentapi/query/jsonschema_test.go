@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/apierr"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/query"
 	"git.infocom.lan/kyzmat-ai/mcp-template/pkg/agentapi/source/memsource"
 )
@@ -38,11 +39,28 @@ func TestToolSchemas(t *testing.T) {
 		t.Fatalf("инструменты только у корневых сущностей: %+v", tools)
 	}
 	sel := tools[0]
-	for _, want := range []string{"aggregate", "expand (state, candidates)", "Справочники (status)", "Asia/Bishkek", "доступные вам"} {
+	for _, want := range []string{"aggregate", "Asia/Bishkek", "доступные вам"} {
 		if !strings.Contains(sel.Description, want) {
 			t.Errorf("в описании нет %q: %s", want, sel.Description)
 		}
 	}
+	// плоская схема: без рекурсивных $defs, пути глубины 1, операторы и справочники — в описании filter
+	raw, _ := json.Marshal(sel.InputSchema)
+	for _, banned := range []string{"$defs", "filter_", "expand_", `"state.name.`} {
+		if strings.Contains(string(raw), banned) {
+			t.Errorf("во входной схеме %q: %s", banned, raw)
+		}
+	}
+	filter := sel.InputSchema["properties"].(map[string]any)["filter"].(map[string]any)
+	for _, want := range []string{"between", "search: title, state.name", "status: приём документов|"} {
+		if !strings.Contains(filter["description"].(string), want) {
+			t.Errorf("в описании filter нет %q: %s", want, filter["description"])
+		}
+	}
+	if sel.Short || query.Size(sel.Name, sel.Description, sel.InputSchema) > 5000 {
+		t.Errorf("схема примера больше цели: %d", query.Size(sel.Name, sel.Description, sel.InputSchema))
+	}
+
 	in := compile(t, sel.InputSchema)
 	good := []string{
 		`{}`,
@@ -63,10 +81,8 @@ func TestToolSchemas(t *testing.T) {
 	bad := []string{
 		`{"fields": ["titel"]}`,
 		`{"limitt": 5}`,
-		`{"filter": {"status": "черновик"}}`,
-		`{"filter": {"title": {"gt": 5}}}`,
-		`{"sort": ["budget"]}`,
-		`{"expand": {"state": {"limit": 3}}}`,
+		`{"expand": {"stat": {}}}`,
+		`{"aggregate": {"metricz": {}}}`,
 	}
 	for _, args := range bad {
 		var v any
@@ -89,16 +105,32 @@ func TestToolSchemas(t *testing.T) {
 			t.Errorf("ответ %s не по outputSchema: %v", args, err)
 		}
 	}
-	// маскированный телефон — строка в ответе
-	cand := compile(t, tools[1].OutputSchema)
-	res, err := eng.Query(context.Background(), finUser, "candidate", []byte(`{"fields": ["fio", "phone"], "limit": 2}`))
-	if err != nil {
-		t.Fatal(err)
+}
+
+// То, чего больше нет в схеме, проверяет сервер: ошибка с подсказкой, по которой модель исправит вызов.
+func TestUnlistedArgumentsExplained(t *testing.T) {
+	e := envs(t)[0]
+	// путь глубины 2 в схеме не перечислен, но принимается
+	run(t, e, admin, "candidate", `{"filter": {"selection.state.name": "Минфин"}, "limit": 0}`)
+
+	cases := []struct {
+		args, reason, want string
+	}{
+		{`{"filter": {"candidates": {"any": {"fioo": "Асанов"}}}}`, apierr.ReasonUnknownField, "fio"},
+		{`{"filter": {"candidates": {"some": {"fio": "Асанов"}}}}`, apierr.ReasonInvalidOperator, "any"},
+		{`{"filter": {"title": {"gt": 5}}}`, apierr.ReasonInvalidOperator, ""},
+		{`{"filter": {"status": "черновик"}}`, "", ""},
+		{`{"sort": ["budget"]}`, "", ""},
+		{`{"expand": {"state": {"limit": 3}}}`, "", ""},
 	}
-	b, _ := json.Marshal(res.Body)
-	var v any
-	_ = json.Unmarshal(b, &v)
-	if err := cand.Validate(v); err != nil {
-		t.Errorf("кандидаты: %v", err)
+	for _, c := range cases {
+		ae := runErr(t, e, admin, "selection", c.args)
+		text, _ := json.Marshal(ae.Body())
+		if c.reason != "" && ae.Reason != c.reason {
+			t.Errorf("%s: причина %s, ждали %s: %s", c.args, ae.Reason, c.reason, text)
+		}
+		if ae.Message == "" || c.want != "" && !strings.Contains(string(text), c.want) {
+			t.Errorf("%s: нет подсказки %q: %s", c.args, c.want, text)
+		}
 	}
 }
