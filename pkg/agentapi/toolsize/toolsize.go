@@ -6,6 +6,7 @@
 package toolsize
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -29,10 +30,30 @@ const (
 	ToolsMax = 30
 )
 
-// Size — размер инструмента так, как его считает платформа, в символах.
-func Size(t *mcp.Tool) int {
-	b, _ := json.Marshal(t.InputSchema)
-	return utf8.RuneCountInString(t.Name) + utf8.RuneCountInString(t.Description) + utf8.RuneCount(b)
+// Size — размер инструмента так, как его считает платформа: весь объект (name, title, description, inputSchema,
+// outputSchema, annotations), в символах.
+func Size(t *mcp.Tool) int { return JSONLen(t) }
+
+// JSONLen — длина JSON в символах так, как считает платформа: json.dumps в Python по умолчанию — кириллица
+// без экранирования, пробел после «,» и «:» вне строк.
+func JSONLen(v any) int {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+	b := bytes.TrimRight(buf.Bytes(), "\n")
+	n, inString := utf8.RuneCount(b), false
+	for i := 0; i < len(b); i++ {
+		switch c := b[i]; {
+		case inString && c == '\\':
+			i++
+		case c == '"':
+			inString = !inString
+		case !inString && (c == ',' || c == ':'):
+			n++
+		}
+	}
+	return n
 }
 
 // Check — таблица размеров (по убыванию, с самыми большими $defs) и список нарушений пределов.

@@ -18,6 +18,9 @@ type DictValue struct {
 }
 
 // Label — название на языке; нет — русское; нет и его — код.
+// maxAmbiguous — сколько вариантов показать при неоднозначности: модели нужны несколько самых вероятных, не сотни.
+const maxAmbiguous = 5
+
 func (v DictValue) Label(lang string) string {
 	if l := v.Labels[lang]; l != "" {
 		return l
@@ -123,7 +126,7 @@ func Resolve(ctx context.Context, d Dictionary, input any, lang string) (Resolut
 		return Resolution{Code: exact[0].Code, Found: true}, nil
 	case 0:
 	default:
-		return Resolution{Ambiguous: true, Candidates: labels(exact, lang, 10)}, nil
+		return Resolution{Ambiguous: true, Candidates: labels(exact, lang, maxAmbiguous)}, nil
 	}
 	// Не точно: если название входит ровно в одно значение — это оно, иначе — варианты.
 	var partial []DictValue
@@ -139,7 +142,7 @@ func Resolve(ctx context.Context, d Dictionary, input any, lang string) (Resolut
 		return Resolution{Code: partial[0].Code, Found: true}, nil
 	}
 	if len(partial) > 1 {
-		return Resolution{Ambiguous: true, Candidates: labels(partial, lang, 10)}, nil
+		return Resolution{Ambiguous: true, Candidates: labels(partial, lang, maxAmbiguous)}, nil
 	}
 	return Resolution{Candidates: similar(values, want, lang, 10)}, nil
 }

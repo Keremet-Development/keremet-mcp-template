@@ -1,7 +1,6 @@
 package query_test
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -39,7 +38,7 @@ func TestToolSchemas(t *testing.T) {
 		t.Fatalf("инструменты только у корневых сущностей: %+v", tools)
 	}
 	sel := tools[0]
-	for _, want := range []string{"aggregate", "Asia/Bishkek", "доступные вам"} {
+	for _, want := range []string{"Asia/Bishkek", "доступные вам"} {
 		if !strings.Contains(sel.Description, want) {
 			t.Errorf("в описании нет %q: %s", want, sel.Description)
 		}
@@ -92,18 +91,13 @@ func TestToolSchemas(t *testing.T) {
 		}
 	}
 
-	out := compile(t, sel.OutputSchema)
-	for _, args := range []string{`{"fields": ["title", "state.name"], "expand": {"candidates": {"limit": 2}}}`, `{"aggregate": {"group_by": ["status"]}}`} {
-		res, err := eng.Query(context.Background(), admin, "selection", []byte(args))
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := json.Marshal(res.Body)
-		var v any
-		_ = json.Unmarshal(b, &v)
-		if err := out.Validate(v); err != nil {
-			t.Errorf("ответ %s не по outputSchema: %v", args, err)
-		}
+	if sel.OutputSchema != nil {
+		t.Error("outputSchema не отдаём: платформа считает размер инструмента целиком")
+	}
+	// формат aggregate — с примером: модель путала вложенность
+	agg := sel.InputSchema["properties"].(map[string]any)["aggregate"].(map[string]any)
+	if !strings.Contains(agg["description"].(string), `"metrics": {"count": true}`) {
+		t.Errorf("в описании aggregate нет примера: %s", agg["description"])
 	}
 }
 

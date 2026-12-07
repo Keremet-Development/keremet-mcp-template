@@ -665,7 +665,7 @@ func (cp *compiler) scalar(e *schema.Entity, f *schema.Field, v any, at string) 
 	case res.Found:
 		return res.Code, true
 	case res.Ambiguous:
-		cp.reasonViolation(apierr.ReasonAmbiguousValue, at, fmt.Sprintf("%q подходит к нескольким значениям — уточните", fmt.Sprint(v)), res.Candidates...)
+		cp.reasonViolation(apierr.ReasonAmbiguousValue, at, fmt.Sprintf("%q подходит к нескольким значениям — выберите из candidates или уточните у человека", fmt.Sprint(v)), res.Candidates...)
 		if cp.invalid.Details.Candidates == nil {
 			cp.invalid.WithCandidates(res.Candidates...)
 		}

@@ -71,8 +71,8 @@ func (a *Adapter) Register(s *mcp.Server) error {
 			s.AddTool(&mcp.Tool{
 				Name: t.Name, Title: t.Title, Description: t.Description,
 				InputSchema: t.InputSchema, OutputSchema: t.OutputSchema,
-				Annotations: &mcp.ToolAnnotations{Title: t.Title, ReadOnlyHint: true, IdempotentHint: true,
-					DestructiveHint: ptr(false), OpenWorldHint: ptr(false)},
+				// у читающего destructive и idempotent не значат ничего, title — уже выше: лишнее уходит модели в каждом запросе
+				Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)},
 			}, a.queryHandler(t.Name, t.Entity))
 		}
 	}
@@ -86,8 +86,7 @@ func (a *Adapter) Register(s *mcp.Server) error {
 			s.AddTool(&mcp.Tool{
 				Name: spec.Name, Title: spec.Title, Description: spec.Description + commandNote,
 				InputSchema: a.Gate.InputSchema(cmd),
-				Annotations: &mcp.ToolAnnotations{Title: spec.Title, ReadOnlyHint: false, IdempotentHint: false,
-					DestructiveHint: ptr(spec.Destructive), OpenWorldHint: ptr(false)},
+				Annotations: &mcp.ToolAnnotations{DestructiveHint: ptr(spec.Destructive), OpenWorldHint: ptr(false)},
 			}, a.commandHandler(cmd))
 		}
 	}

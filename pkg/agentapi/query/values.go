@@ -156,7 +156,7 @@ func parseTime(s string, dateOnly bool, now time.Time) (time.Time, error) {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("дата %q не разобралась: ГГГГ-ММ-ДД, ГГГГ-ММ-ДДTчч:мм:сс или относительная (today, -7d, +2w, start_of_month)", s)
+	return time.Time{}, fmt.Errorf("дата %q не разобралась: ГГГГ-ММ-ДД, ДД.ММ.ГГГГ, ГГГГ-ММ-ДДTчч:мм:сс или относительная (today, -7d, +2w, start_of_month)", s)
 }
 
 // intArg — целое из *int с умолчанием и пределом.
