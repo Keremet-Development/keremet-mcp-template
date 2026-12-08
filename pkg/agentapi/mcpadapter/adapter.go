@@ -294,8 +294,8 @@ func (a *Adapter) filterLists(next mcp.MethodHandler) mcp.MethodHandler {
 			if ent, ok := a.entity[t.Name]; ok && !a.Engine.CanQuery(ctx, c, ent) {
 				continue
 			}
-			if _, ok := a.command[t.Name]; ok {
-				if c.User == nil || (a.CommandVisible != nil && !a.CommandVisible(ctx, c, t.Name)) {
+			if cmd, ok := a.command[t.Name]; ok {
+				if c.User == nil || (c.IsSuper() && !cmd.Spec().Super) || (a.CommandVisible != nil && !a.CommandVisible(ctx, c, t.Name)) {
 					continue
 				}
 			}

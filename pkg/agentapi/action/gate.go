@@ -156,6 +156,10 @@ func (g *Gate) Call(ctx context.Context, c caller.Caller, cmd Command, args json
 		return nil, apierr.New(apierr.PermissionDenied, apierr.ReasonRouteForbidden, "Команды выполняются только от имени вошедшего человека.").
 			WithRetry(false, 0)
 	}
+	if c.IsSuper() && !cmd.Spec().Super {
+		return nil, apierr.New(apierr.PermissionDenied, apierr.ReasonRouteForbidden, "Эта команда недоступна суперроли Kyzmat AI.").
+			WithRetry(false, 0)
+	}
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}

@@ -40,9 +40,12 @@ func TestModes(t *testing.T) {
 	s, err = Load(env("CLIENT_AUTH", "multi", "PLATFORM_0_KEY", "a", "PLATFORM_0_NAME", "kyzmat", "PLATFORM_3_KEY", "b",
 		"USER_AUTH", "jwt", "UPSTREAM_AUTH", "on_behalf", "SYSTEM_TOKEN", "t", "SYSTEM_URL", "x",
 		"ISSUER_0_ISS", "kyzmat-ai", "ISSUER_0_PUBLIC_KEY", pub, "ISSUER_0_ALGS", "EdDSA", "ISSUER_0_ROLES", "kyzmat", "ISSUER_0_CONSENT", "true",
-		"SYSTEM_ID", "179", "ALLOWED_ROLES", "1, 3", "SERVER_AUDIENCE", "system:179"), Proxy)
+		"SYSTEM_ID", "179", "ALLOWED_ROLES", "1, 3", "KYZMAT_SUPER_R_ID", "2", "SERVER_AUDIENCE", "system:179"), Proxy)
 	if err != nil || len(s.ClientKeys) != 2 || s.ClientKeys[0].Name != "kyzmat" || len(s.Issuers) != 1 {
 		t.Fatalf("оси: %v %+v", err, s)
+	}
+	if r, ok := s.Issuers[0].Roles.(auth.KyzmatRoles); !ok || r.Super != "2" {
+		t.Fatalf("суперроль Kyzmat AI: %+v", s.Issuers[0].Roles)
 	}
 	if err := s.Check(false, true); err != nil {
 		t.Fatal(err)
@@ -59,6 +62,8 @@ func TestModes(t *testing.T) {
 		env("CLIENT_AUTH", "static", "SYSTEM_URL", "x"),
 		env("USER_AUTH", "jwt", "ISSUER_0_ISS", "x", "ISSUER_0_PUBLIC_KEY", pub, "ISSUER_0_ROLES", "kyzmat", "SYSTEM_ID", "abc", "SYSTEM_URL", "x"),
 		env("ENV", "production", "SYSTEM_URL", "x"),
+		env("USER_AUTH", "jwt", "ISSUER_0_ISS", "x", "ISSUER_0_PUBLIC_KEY", pub, "ISSUER_0_ROLES", "kyzmat", "SYSTEM_ID", "1",
+			"ALLOWED_ROLES", "*", "KYZMAT_SUPER_R_ID", "admin", "SYSTEM_URL", "x"),
 	}
 	for i, g := range bad {
 		if _, err := Load(g, Proxy); err == nil {

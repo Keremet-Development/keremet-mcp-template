@@ -249,7 +249,11 @@ func loadIssuers(get Getenv) (auth.Issuers, error) {
 			if len(allowed) == 0 {
 				return nil, fmt.Errorf("%sROLES=kyzmat: ALLOWED_ROLES пуст — id ролей через запятую или *", p)
 			}
-			is.Roles = auth.KyzmatRoles{SystemID: sys, Allowed: allowed}
+			super := get("KYZMAT_SUPER_R_ID")
+			if _, err := strconv.ParseUint(super, 10, 64); super != "" && err != nil {
+				return nil, fmt.Errorf("KYZMAT_SUPER_R_ID=%q — id суперроли Kyzmat AI (role в токене), число", super)
+			}
+			is.Roles = auth.KyzmatRoles{SystemID: sys, Allowed: allowed, Super: super}
 		case strings.HasPrefix(roles, "claim:"):
 			is.Roles = auth.ClaimRoles{Path: strings.TrimPrefix(roles, "claim:"), Allowed: list(get(p + "ALLOWED_ROLES"))}
 		default:

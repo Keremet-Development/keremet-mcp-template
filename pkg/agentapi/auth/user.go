@@ -141,7 +141,10 @@ func (j *JWTUser) Authenticate(ctx context.Context, token string) (*caller.User,
 	if name, ok := v.Claims["name"].(string); ok {
 		u.Name = name
 	}
-	if v.Issuer.Roles != nil {
+	if s, ok := v.Issuer.Roles.(SuperChecker); ok && s.IsSuper(v.Claims) {
+		// суперроль клиента: roles не проверяются, учётка в системе не обязательна
+		u.Super = true
+	} else if v.Issuer.Roles != nil {
 		roles, ok := v.Issuer.Roles.Roles(v.Claims)
 		if !ok {
 			return u, apierr.ReasonRoleNotAllowed, nil
@@ -152,6 +155,9 @@ func (j *JWTUser) Authenticate(ctx context.Context, token string) (*caller.User,
 		found, err := j.Linked(ctx, v.Subject)
 		if err != nil {
 			return nil, "", err
+		}
+		if found == nil && u.Super {
+			return u, "", nil
 		}
 		if found == nil {
 			return u, apierr.ReasonUserNotFound, nil

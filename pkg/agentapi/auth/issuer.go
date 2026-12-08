@@ -204,11 +204,24 @@ func (f RoleFunc) Roles(c jwt.MapClaims) ([]string, bool) { return f(c) }
 // AnyRole в Allowed — любая роль (но роль нужна).
 const AnyRole = "*"
 
+// SuperChecker — RoleMapper, который знает суперроль клиента: с ней roles не проверяются.
+type SuperChecker interface {
+	IsSuper(claims jwt.MapClaims) bool
+}
+
 // KyzmatRoles — пресет Kyzmat AI: в roles ровно одна запись с нашим SystemID, её role_id — в Allowed.
-// role и role_name токена — роль входа в сам Kyzmat AI, доступа к нашей системе они не дают.
+// role и role_name токена — роль входа в сам Kyzmat AI; доступ к нашей системе даёт только одна из них —
+// суперроль Super (KYZMAT_SUPER_R_ID): с ней roles не проверяются, даже пустой.
 type KyzmatRoles struct {
 	SystemID string
 	Allowed  []string
+	// Super — id суперроли Kyzmat AI (role токена); пусто — суперроли нет.
+	Super string
+}
+
+// IsSuper реализует SuperChecker.
+func (k KyzmatRoles) IsSuper(c jwt.MapClaims) bool {
+	return k.Super != "" && idOf(c["role"]) == k.Super
 }
 
 // Roles реализует RoleMapper.

@@ -327,6 +327,16 @@ func TestGuards(t *testing.T) {
 	if _, e := k.call(caller.Caller{User: &caller.User{ID: "1"}, Denied: apierr.ReasonRoleNotAllowed}, args, ""); e.Code != apierr.PermissionDenied {
 		t.Fatal("не допущенному нельзя")
 	}
+	super := caller.Caller{Client: &caller.Client{ID: "kyzmat"}, User: &caller.User{ID: "s", Subject: "21001199000001", Super: true}, Token: "t"}
+	if _, e := k.call(super, args, ""); e == nil || e.Code != apierr.PermissionDenied {
+		t.Fatal("суперроли команда без Spec.Super недоступна")
+	}
+	plain := k.cmd
+	k.cmd = superCommand{k.cmd}
+	if _, e := k.call(super, args, ""); e != nil {
+		t.Fatalf("суперроли открытая команда — подготовка: %v", e)
+	}
+	k.cmd = plain
 	if _, e := k.call(person, `{"id": 5}`, ""); e.Code != apierr.NotFound {
 		t.Fatal("authorize до подготовки")
 	}
@@ -350,4 +360,13 @@ func TestGuards(t *testing.T) {
 	if !errors.As(error(consentInvalid("x")), &ae) {
 		t.Fatal()
 	}
+}
+
+// superCommand — команда, открытая суперроли клиента.
+type superCommand struct{ Command }
+
+func (c superCommand) Spec() Spec {
+	s := c.Command.Spec()
+	s.Super = true
+	return s
 }

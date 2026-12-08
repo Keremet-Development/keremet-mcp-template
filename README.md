@@ -83,6 +83,7 @@ docker run --rm --env-file .env -p 8080:8080 -p 9090:9090 my-mcp
 | `PASSTHROUGH_VERIFY` | `me` | `me` — `GET /me` (кэш минута), `exp` — только срок, `none` |
 | `ISSUER_N_*` | — | издатель JWT: `ISS`, `NAME`, `JWKS_URL` или `PUBLIC_KEY`, `AUDIENCE`, `ALGS`, `SUBJECT_CLAIM`, `ROLES` (`kyzmat` или `claim:<путь>`), `ALLOWED_ROLES`, `CONSENT` |
 | `SYSTEM_ID`, `ALLOWED_ROLES` | — | для `ROLES=kyzmat`: id системы в Infocom ID и допущенные роли |
+| `KYZMAT_SUPER_R_ID` | — | для `ROLES=kyzmat`: id суперроли Kyzmat AI (`role` в токене, например `2`): читает всё без проверки `roles`, команды — только `Spec.Super` |
 | `USER_MODE` | — | `linked` — человек ищется в системе по ПИН из JWT |
 | `UPSTREAM_AUTH` | `none`, `forward`, `service`, `on_behalf` | как прокси ходит в систему |
 | `SYSTEM_URL`, `SYSTEM_TOKEN`, `SYSTEM_TIMEOUT` | —, —, `15s` | API системы, ключ сервера к ней, ожидание |

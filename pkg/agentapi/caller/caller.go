@@ -29,6 +29,10 @@ type User struct {
 	Issuer string
 	// Attrs — всё остальное, что нужно правам: организация, госорганы, уровень доступа.
 	Attrs map[string]any
+	// Super — суперроль клиента (у Kyzmat AI — role токена = KYZMAT_SUPER_R_ID): читает все сущности и строки
+	// без проверки ролей и прав строк; команды — только помеченные Spec.Super. Поля с Visibility решает
+	// сама политика поля (c.IsSuper()).
+	Super bool
 }
 
 // Caller — вызывающий целиком.
@@ -48,6 +52,9 @@ type Caller struct {
 
 // CanCall — можно ли вызывать инструменты (а не только смотреть список).
 func (c Caller) CanCall() bool { return !c.DiscoveryOnly && c.Denied == "" }
+
+// IsSuper — суперроль клиента (User.Super).
+func (c Caller) IsSuper() bool { return c.User != nil && c.User.Super }
 
 // HasRole — есть ли у человека одна из ролей.
 func (c Caller) HasRole(roles ...string) bool {

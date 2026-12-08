@@ -30,6 +30,9 @@ type Spec struct {
 	InputSchema map[string]any
 	// Destructive — удаляет или необратимо меняет.
 	Destructive bool
+	// Super — доступна суперроли клиента (caller.User.Super). По умолчанию нет: суперроль только читает,
+	// команды ей открывают по просьбе ответственных лиц системы. Authorize команды всё равно вызывается.
+	Super bool
 }
 
 // Change — одно изменение, которое увидит человек.

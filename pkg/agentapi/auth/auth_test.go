@@ -219,6 +219,44 @@ func TestKyzmatRoles(t *testing.T) {
 	}
 }
 
+// Суперроль Kyzmat AI (role = KYZMAT_SUPER_R_ID): roles не проверяются, даже пустой; учётка не обязательна.
+func TestKyzmatSuper(t *testing.T) {
+	rs, _, _ := keys(t)
+	var hits atomic.Int32
+	url := jwksServer(t, &hits, rs)
+	var looked int
+	u := &JWTUser{Now: func() time.Time { return now },
+		Issuers: Issuers{{Name: "kyzmat", Iss: "kyzmat-ai", Keys: &JWKS{URL: url}, Roles: KyzmatRoles{SystemID: "179", Allowed: []string{"1"}, Super: "2"}}},
+		Linked: func(_ context.Context, sub string) (*caller.User, error) {
+			looked++
+			if sub == "21001199000002" {
+				return &caller.User{ID: "42", Name: "Из системы"}, nil
+			}
+			return nil, nil
+		}}
+	ctx := context.Background()
+	for _, roles := range []any{[]any{}, nil, []any{map[string]any{"system_id": 179, "role_id": 9}}} {
+		got, denied, err := u.Authenticate(ctx, rs.sign(t, claims("kyzmat-ai", "role", 2, "roles", roles), ""))
+		if err != nil || denied != "" || !got.Super || len(got.Roles) != 0 {
+			t.Fatalf("суперроль с roles=%v: %+v %q %v", roles, got, denied, err)
+		}
+	}
+	got, _, _ := u.Authenticate(ctx, rs.sign(t, claims("kyzmat-ai", "role", "2", "sub", "21001199000002", "roles", []any{}), ""))
+	if !got.Super || got.ID != "42" || got.Name != "Из системы" {
+		t.Fatalf("суперроль с учёткой: %+v", got)
+	}
+	if _, denied, _ := u.Authenticate(ctx, rs.sign(t, claims("kyzmat-ai", "role", 1, "roles", []any{}), "")); denied != apierr.ReasonRoleNotAllowed {
+		t.Fatalf("другая роль Kyzmat AI без roles — закрыто: %q", denied)
+	}
+	u.Issuers[0].Roles = KyzmatRoles{SystemID: "179", Allowed: []string{"1"}}
+	if _, denied, _ := u.Authenticate(ctx, rs.sign(t, claims("kyzmat-ai", "role", 2, "roles", []any{}), "")); denied != apierr.ReasonRoleNotAllowed {
+		t.Fatalf("суперроль не задана — role не даёт доступа: %q", denied)
+	}
+	if looked == 0 {
+		t.Fatal("учётку суперроли всё равно ищем — имя и id из системы")
+	}
+}
+
 func TestStoreKeys(t *testing.T) {
 	key := "kpk_acme_s3cr3t"
 	sum := sha256.Sum256([]byte(key))

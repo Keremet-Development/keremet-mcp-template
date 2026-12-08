@@ -460,6 +460,15 @@ func TestRowScopeEverywhere(t *testing.T) {
 			if n := run(t, e, nobody, "selection", `{}`); n["total"].(float64) != 0 {
 				t.Fatalf("без госорганов — ничего: %v", n)
 			}
+			// суперроль клиента: все строки без ролей и атрибутов; поля по-прежнему решает их политика
+			super := caller.Caller{User: &caller.User{ID: "s", Super: true}}
+			all := run(t, e, admin, "candidate", `{"limit": 100}`)["total"]
+			if got := run(t, e, super, "candidate", `{"limit": 100}`); got["total"] != all {
+				t.Fatalf("суперроль видит все строки: %v из %v", got["total"], all)
+			}
+			if err := runErr(t, e, super, "candidate", `{"fields": ["pin"]}`); err.Code != apierr.PermissionDenied {
+				t.Fatalf("скрытое поле суперроли само не открывается: %v", err)
+			}
 			anon := runErr(t, e, caller.Caller{}, "selection", `{}`)
 			if anon.Code != apierr.PermissionDenied {
 				t.Fatalf("без человека — нет доступа: %v", anon)

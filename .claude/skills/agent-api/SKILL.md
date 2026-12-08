@@ -95,6 +95,9 @@ func NewItemArchive(sys *system.Client) action.Command {
 }
 ```
 
+Суперроли Kyzmat AI (`KYZMAT_SUPER_R_ID`, `c.IsSuper()`) команда по умолчанию не видна и не вызывается: она
+только читает. Открыть — `Spec{…, Super: true}`, и только если об этом попросили ответственные лица системы.
+
 Подключение: `fx.Provide(agent.AsCommand(NewItemArchive))`. Шлюз сам добавит `confirmation_code` или
 `_meta["kg.infocom/consent"]`, аннотации и журнал.
 
@@ -113,7 +116,7 @@ func NewItemArchive(sys *system.Client) action.Command {
 | Прокси, система сама проверяет токен | `AUTH_MODE=user_token`, `PLATFORM_KEY`, `REQUIRE_PLATFORM_KEY=true` |
 | Прокси, JWT другого издателя | `USER_AUTH=jwt`, `ISSUER_0_*`, `UPSTREAM_AUTH=on_behalf` или `service`, `SYSTEM_TOKEN` |
 | Самостоятельный | `CLIENT_AUTH=static`, `USER_AUTH=jwt`, `ISSUER_0_*` |
-| Kyzmat AI | `ISSUER_0_ROLES=kyzmat`, `SYSTEM_ID`, `ALLOWED_ROLES`, `USER_MODE=linked` |
+| Kyzmat AI | `ISSUER_0_ROLES=kyzmat`, `SYSTEM_ID`, `ALLOWED_ROLES`, `KYZMAT_SUPER_R_ID`, `USER_MODE=linked` |
 
 Запрещено (сервер не стартует): `jwt` + `forward` (чужой токен утекает в систему), `passthrough` + `service`/`on_behalf`,
 без ключа клиента и без человека с правами сервера.

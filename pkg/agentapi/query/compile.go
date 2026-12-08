@@ -131,6 +131,8 @@ func (cp *compiler) canQuery(e *schema.Entity) bool {
 	}
 	ok := false
 	switch {
+	case cp.c.IsSuper():
+		ok = true // суперроль клиента читает всё
 	case e.Access != nil:
 		var err error
 		ok, err = e.Access.CanQuery(cp.ctx, cp.c, e.Name)
@@ -197,7 +199,7 @@ func (cp *compiler) scope(e *schema.Entity) expr.Node {
 		return s
 	}
 	var s expr.Node
-	if e.Rows != nil {
+	if e.Rows != nil && !cp.c.IsSuper() {
 		var err error
 		s, err = e.Rows.Scope(cp.ctx, cp.c, e.Name)
 		if err != nil {
