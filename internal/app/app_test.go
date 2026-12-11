@@ -226,9 +226,9 @@ func TestToolsInEveryLanguage(t *testing.T) {
 		if instr := s.InitializeResult().Instructions; instr == "" || l != i18n.RU && strings.Contains(instr, "Пример системы") {
 			t.Errorf("%s: instructions не переведены: %s", l, s.InitializeResult().Instructions)
 		}
-		// описание системы в каталоге платформы (GUIDE.md, «Описание системы»): платформа обрезает на 300 символов
-		if n := len([]rune(s.InitializeResult().Instructions)); n > 300 {
-			t.Errorf("%s: instructions — %d символов, нужно до ~150 (платформа обрезает на 300)", l, n)
+		// описание системы в каталоге платформы (GUIDE.md, «Описание системы»): больше 4000 символов платформа обрезает
+		if n := len([]rune(s.InitializeResult().Instructions)); n > 4000 {
+			t.Errorf("%s: instructions — %d символов, платформа обрезает на 4000; главное — в первых 120", l, n)
 		}
 		for _, m := range stop() {
 			t.Errorf("нет перевода: %s", m)
